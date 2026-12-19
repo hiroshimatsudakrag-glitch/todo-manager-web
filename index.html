@@ -95,6 +95,7 @@
           <label for="sortBy">並び替え</label>
           <select id="sortBy">
             <option value="dueDate">期限日順</option>
+            <option value="manual">↕ 手動順（ドラッグ可）</option>
             <option value="priority">優先度順</option>
             <option value="duration">所要時間長い順</option>
             <option value="createdDesc">新しい順</option>
@@ -147,9 +148,10 @@
           <button type="button" class="btn-sm" id="btnExitArchive">← 通常一覧へ戻る</button>
         </div>
       </div>
-      <table>
+      <table id="taskTable">
         <thead>
           <tr>
+            <th class="drag-cell" aria-label="並び替え"></th>
             <th class="status-cell">状態</th>
             <th>タスク名 / メモ</th>
             <th>カテゴリ</th>
@@ -180,6 +182,7 @@
       <strong>【ショートカット】</strong>
       <code>1/2/3</code>: ビュー切替 |
       <code>↑↓</code>: カーソル移動 |
+      <code>Alt+↑↓</code>: 並び替え |
       <code>←→</code>: 週移動 |
       <code>Space</code>: 完了切替 |
       <code>Ctrl+Z</code>: 完了を元に戻す |

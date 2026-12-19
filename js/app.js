@@ -4,6 +4,8 @@
   const U = window.TodoUtils;
   const S = window.TodoStorage;
   const VIEW_STORAGE_KEY = S.STORAGE_KEY + "_view";
+  const SORT_STORAGE_KEY = S.STORAGE_KEY + "_sort";
+  const VALID_SORT_MODES = ["manual", "dueDate", "priority", "duration", "createdDesc", "createdAsc"];
   const PRIO_WEIGHT = { "高": 1, "中": 2, "低": 3 };
   const COMPLETE_FADE_MS = 300;
   const COMPLETE_DELAY_MS = 560;
@@ -16,6 +18,8 @@
   let weekShowCompleted = true;
   let todayShowUndated = false;
   let draggedTaskId = null;
+  let dragSourceContext = null; // "list" | "today" | "week"
+  let dragSourceGroup = null;
   let pendingCompleteTimers = new Map();
   let lastUndoAction = null;
   let recentlyArrivedTaskId = null;
@@ -42,6 +46,7 @@
     btnCleanup: document.getElementById("btnCleanup"),
     cleanupBadge: document.getElementById("cleanupBadge"),
     tableWrap: document.getElementById("tableWrap"),
+    taskTable: document.getElementById("taskTable"),
     archiveBanner: document.getElementById("archiveBanner"),
     archiveBannerCount: document.getElementById("archiveBannerCount"),
     btnRestoreSelected: document.getElementById("btnRestoreSelected"),
@@ -114,6 +119,28 @@
     }
   }
 
+  function loadSavedSort() {
+    try {
+      const saved = localStorage.getItem(SORT_STORAGE_KEY);
+      if (VALID_SORT_MODES.includes(saved)) {
+        return saved;
+      }
+    } catch (e) {
+      // ignore
+    }
+    return "dueDate";
+  }
+
+  function saveCurrentSort(sort) {
+    try {
+      if (VALID_SORT_MODES.includes(sort)) {
+        localStorage.setItem(SORT_STORAGE_KEY, sort);
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+
   function getActiveViewElement() {
     if (currentView === "today") return el.todayWrap;
     if (currentView === "week") return el.weekWrap;
@@ -159,6 +186,7 @@
   // 初期化
   async function init() {
     currentView = loadSavedView();
+    el.sortBy.value = loadSavedSort();
     tasks = S.loadLocalTasks();
     if (tasks.length === 0 && !S.isInitialized()) {
       seedInitialSample();
@@ -260,11 +288,21 @@
     el.sortByGroup.style.display = isList ? "flex" : "none";
 
     if (currentView === "today") {
-      el.viewContextHint.textContent = "期限超過＋今日のタスクに集中して表示中（アーカイブ除外）";
+      el.viewContextHint.textContent =
+        el.sortBy.value === "manual"
+          ? "手動順を反映中（ドラッグ＆ドロップや Alt+↑↓ で並び替え・今日へ移動可）"
+          : "期限超過＋今日のタスクに集中表示（ドラッグ＆ドロップや Alt+↑↓ で並び替え可）";
     } else if (currentView === "week") {
-      el.viewContextHint.textContent = "カードを別の日へドラッグ＆ドロップして期限日を変更できます";
-    } else {
+      el.viewContextHint.textContent =
+        "別の日へドラッグで期限変更 / 同じ列内でドラッグして並び替えできます";
+    } else if (el.filterStatus.value === "archived") {
       el.viewContextHint.textContent = "";
+    } else if (el.sortBy.value === "manual") {
+      el.viewContextHint.textContent =
+        "手動順で表示中（行をドラッグ＆ドロップまたは Alt+↑↓ で並び替えできます）";
+    } else {
+      el.viewContextHint.textContent =
+        "行をドラッグ＆ドロップまたは Alt+↑↓ で手動並び替えできます";
     }
   }
 
@@ -432,6 +470,80 @@
     return true;
   }
 
+  function hasManualOrder(t) {
+    return Boolean(t) && typeof t.order === "number" && Number.isFinite(t.order);
+  }
+
+  function compareDefaultDueOrder(a, b) {
+    if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
+    const da = a.dueDate || "9999-99-99";
+    const db = b.dueDate || "9999-99-99";
+    if (da !== db) return da.localeCompare(db);
+    const pa = PRIO_WEIGHT[a.priority] || 9;
+    const pb = PRIO_WEIGHT[b.priority] || 9;
+    if (pa !== pb) return pa - pb;
+    return (b.createdAt || "").localeCompare(a.createdAt || "");
+  }
+
+  function compareManualOrder(a, b) {
+    const ha = hasManualOrder(a);
+    const hb = hasManualOrder(b);
+    if (ha && hb && a.order !== b.order) return a.order - b.order;
+    if (ha !== hb) return ha ? -1 : 1;
+    return compareDefaultDueOrder(a, b);
+  }
+
+  function compareTasksBySort(a, b, sort, isArchive = false) {
+    if (isArchive && sort === "dueDate") {
+      const aa = a.archivedAt || a.completedAt || a.createdAt || "";
+      const ab = b.archivedAt || b.completedAt || b.createdAt || "";
+      return ab.localeCompare(aa);
+    }
+    if (sort === "manual") {
+      return compareManualOrder(a, b);
+    }
+    if (sort === "dueDate") {
+      return compareDefaultDueOrder(a, b);
+    }
+    if (sort === "priority") {
+      const pa = PRIO_WEIGHT[a.priority] || 9;
+      const pb = PRIO_WEIGHT[b.priority] || 9;
+      if (pa !== pb) return pa - pb;
+      return (a.dueDate || "9999-99-99").localeCompare(b.dueDate || "9999-99-99");
+    }
+    if (sort === "duration") {
+      return (b.duration || 0) - (a.duration || 0);
+    }
+    if (sort === "createdAsc") {
+      return (a.createdAt || "").localeCompare(b.createdAt || "");
+    }
+    return (b.createdAt || "").localeCompare(a.createdAt || "");
+  }
+
+  function getAllActiveTasksOrdered() {
+    const sort = el.sortBy.value;
+    return tasks
+      .filter(t => !isArchived(t))
+      .sort((a, b) => compareTasksBySort(a, b, sort, false));
+  }
+
+  function assignOrderForNewTask(newTask) {
+    const activeOthers = tasks.filter(t => !isArchived(t) && t.id !== newTask.id);
+    if (!activeOthers.some(hasManualOrder)) return;
+    const ordered = activeOthers.slice().sort(compareManualOrder);
+    let insertIdx = 0;
+    for (let i = ordered.length - 1; i >= 0; i--) {
+      if (!ordered[i].isCompleted) {
+        insertIdx = i + 1;
+        break;
+      }
+    }
+    ordered.splice(insertIdx, 0, newTask);
+    ordered.forEach((t, idx) => {
+      t.order = idx;
+    });
+  }
+
   function sortByPriorityAndDue(a, b) {
     if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
     const pa = PRIO_WEIGHT[a.priority] || 9;
@@ -461,51 +573,30 @@
       return matchesCommonFilters(t);
     });
 
-    list.sort((a, b) => {
-      if (status === "archived" && sort === "dueDate") {
-        const aa = a.archivedAt || a.completedAt || a.createdAt || "";
-        const ab = b.archivedAt || b.completedAt || b.createdAt || "";
-        return ab.localeCompare(aa);
-      }
-      if (sort === "dueDate") {
-        if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
-        const da = a.dueDate || "9999-99-99";
-        const db = b.dueDate || "9999-99-99";
-        if (da !== db) return da.localeCompare(db);
-        return (PRIO_WEIGHT[a.priority] || 9) - (PRIO_WEIGHT[b.priority] || 9);
-      }
-      if (sort === "priority") {
-        const pa = PRIO_WEIGHT[a.priority] || 9;
-        const pb = PRIO_WEIGHT[b.priority] || 9;
-        if (pa !== pb) return pa - pb;
-        return (a.dueDate || "9999-99-99").localeCompare(b.dueDate || "9999-99-99");
-      }
-      if (sort === "duration") {
-        return (b.duration || 0) - (a.duration || 0);
-      }
-      if (sort === "createdAsc") {
-        return (a.createdAt || "").localeCompare(b.createdAt || "");
-      }
-      return (b.createdAt || "").localeCompare(a.createdAt || "");
-    });
+    list.sort((a, b) => compareTasksBySort(a, b, sort, status === "archived"));
 
     return list;
   }
 
   function getTodayBuckets() {
     const todayStr = U.formatDate(new Date());
+    const isManual = el.sortBy.value === "manual";
     const pool = tasks.filter(t => !isArchived(t) && matchesCommonFilters(t));
 
     const overdue = pool
       .filter(t => !t.isCompleted && t.dueDate && t.dueDate < todayStr)
-      .sort((a, b) => {
-        if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
-        return sortByPriorityAndDue(a, b);
-      });
+      .sort(
+        isManual
+          ? compareManualOrder
+          : (a, b) => {
+              if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+              return sortByPriorityAndDue(a, b);
+            }
+      );
 
     const todayPending = pool
       .filter(t => !t.isCompleted && t.dueDate === todayStr)
-      .sort(sortByPriorityAndDue);
+      .sort(isManual ? compareManualOrder : sortByPriorityAndDue);
 
     const todayCompleted = pool
       .filter(t => t.isCompleted && (t.dueDate === todayStr || U.isSameLocalDate(t.completedAt, todayStr)))
@@ -513,13 +604,14 @@
 
     const undated = pool
       .filter(t => !t.isCompleted && !t.dueDate)
-      .sort(sortByPriorityAndDue);
+      .sort(isManual ? compareManualOrder : sortByPriorityAndDue);
 
     return { todayStr, overdue, todayPending, todayCompleted, undated };
   }
 
   function getWeekData() {
     const todayStr = U.formatDate(new Date());
+    const isManual = el.sortBy.value === "manual";
     const days = U.getWeekDates(weekOffset);
     const weekDateSet = new Set(days.map(d => d.dateStr));
     const pool = tasks.filter(t => !isArchived(t) && matchesCommonFilters(t));
@@ -548,19 +640,23 @@
     });
 
     days.forEach(d => {
-      byDate[d.dateStr].sort(sortByPriorityAndDue);
+      byDate[d.dateStr].sort(isManual ? compareManualOrder : sortByPriorityAndDue);
     });
 
     const overdueOutside = pool
       .filter(t => !t.isCompleted && t.dueDate && t.dueDate < todayStr && !weekDateSet.has(t.dueDate))
-      .sort((a, b) => {
-        if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
-        return sortByPriorityAndDue(a, b);
-      });
+      .sort(
+        isManual
+          ? compareManualOrder
+          : (a, b) => {
+              if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+              return sortByPriorityAndDue(a, b);
+            }
+      );
 
     const undated = pool
       .filter(t => !t.isCompleted && !t.dueDate)
-      .sort(sortByPriorityAndDue);
+      .sort(isManual ? compareManualOrder : sortByPriorityAndDue);
 
     return {
       todayStr,
@@ -626,6 +722,9 @@
     const isArchiveFilter = el.filterStatus.value === "archived";
 
     ensureValidSelection(filtered.map(t => t.id));
+    if (el.taskTable) {
+      el.taskTable.classList.toggle("is-archive-mode", isArchiveFilter);
+    }
 
     if (isArchiveFilter) {
       const archivedTotal = tasks.filter(isArchived).length;
@@ -693,8 +792,12 @@
               ? `<button type="button" class="btn-sm" data-action="archive" title="アーカイブへ移動">📦</button>`
               : "";
 
+          const canDrag = !isArchiveFilter;
           return `
-            <tr class="${rowClasses}" data-id="${U.escapeHtml(t.id)}">
+            <tr class="${rowClasses}" data-id="${U.escapeHtml(t.id)}"${canDrag ? ' draggable="true"' : ""}>
+              <td class="drag-cell">
+                ${canDrag ? '<span class="drag-handle" title="ドラッグして並び替え">⋮⋮</span>' : ""}
+              </td>
               <td class="status-cell">
                 <button type="button" class="check-btn ${t.isCompleted ? "checked" : ""}" data-action="toggle" title="完了/未完了 切り替え">
                   ${t.isCompleted ? "✓" : ""}
@@ -758,9 +861,11 @@
       quickBtn = `<button type="button" class="btn-sm" data-action="archive" title="アーカイブへ移動">📦</button>`;
     }
 
+    const canDrag = mode !== "done";
     return `
-      <div class="${cardClasses}" data-id="${U.escapeHtml(t.id)}">
+      <div class="${cardClasses}" data-id="${U.escapeHtml(t.id)}" data-group="${U.escapeHtml(mode)}"${canDrag ? ' draggable="true"' : ""}>
         <div class="today-card-main">
+          ${canDrag ? '<span class="drag-handle" title="ドラッグして並び替え">⋮⋮</span>' : ""}
           <button type="button" class="check-btn ${t.isCompleted ? "checked" : ""}" data-action="toggle" title="完了/未完了 切り替え">
             ${t.isCompleted ? "✓" : ""}
           </button>
@@ -808,7 +913,7 @@
               <span>⚠️ 期限超過（${overdue.length}件）</span>
               <button type="button" class="btn-sm" data-action="reschedule-all-overdue">📅 すべて今日へ移動</button>
             </div>
-            <div class="today-list">
+            <div class="today-list" data-reorder-group="overdue">
               ${overdue.map(t => renderTodayCard(t, "overdue")).join("")}
             </div>
           </div>
@@ -846,7 +951,7 @@
               <span>📌 期限未設定の未完了タスク（${undated.length}件）— クリックして今日に割り当て</span>
               <span>${todayShowUndated ? "▲ 閉じる" : "▼ 開く"}</span>
             </summary>
-            <div class="today-list">
+            <div class="today-list" data-reorder-group="undated">
               ${undated.map(t => renderTodayCard(t, "undated")).join("")}
             </div>
           </details>
@@ -872,11 +977,11 @@
         </button>
       </div>
       ${overdueSectionHtml}
-      <div class="today-section section-today">
+      <div class="today-section section-today" data-drop-today="true">
         <div class="today-section-header">
           <span>🔔 今日が期限（未完了 ${todayPending.length}件）</span>
         </div>
-        <div class="today-list">
+        <div class="today-list" data-reorder-group="today">
           ${todayPendingHtml}
         </div>
       </div>
@@ -900,7 +1005,7 @@
       .join(" ");
 
     return `
-      <div class="${cardClasses}" data-id="${U.escapeHtml(t.id)}" draggable="true" title="ドラッグで別の日へ移動 / ダブルクリックで編集">
+      <div class="${cardClasses}" data-id="${U.escapeHtml(t.id)}" draggable="true" title="ドラッグで並び替え・別の日へ移動 / ダブルクリックで編集">
         <div class="week-card-top">
           <button type="button" class="check-btn ${t.isCompleted ? "checked" : ""}" data-action="toggle" title="完了/未完了 切り替え">
             ${t.isCompleted ? "✓" : ""}
@@ -990,7 +1095,7 @@
     const shelves = [];
     if (overdueOutside.length > 0) {
       shelves.push(`
-        <div class="week-shelf shelf-overdue">
+        <div class="week-shelf shelf-overdue" data-shelf-group="overdueOutside">
           <div class="week-shelf-header">
             <span>⚠️ この週より前の期限超過（${overdueOutside.length}件）</span>
             <button type="button" class="btn-sm" data-action="reschedule-all-overdue">📅 すべて今日へ移動</button>
@@ -1003,7 +1108,7 @@
     }
     if (undated.length > 0) {
       shelves.push(`
-        <div class="week-shelf">
+        <div class="week-shelf" data-shelf-group="undated">
           <div class="week-shelf-header">
             <span>📌 期限未設定の未完了タスク（${undated.length}件）</span>
             <span class="week-shelf-hint">各曜日の列へドラッグして期限を設定できます</span>
@@ -1232,6 +1337,7 @@
       task.nextGenerated = true;
       generatedNextTaskId = nextTask.id;
       tasks.push(nextTask);
+      assignOrderForNewTask(nextTask);
     }
 
     const undoAction = {
@@ -1584,6 +1690,7 @@
         archivedAt: "",
       };
       tasks.push(newTask);
+      assignOrderForNewTask(newTask);
       selectedTaskId = newTask.id;
       showToast("✓ タスクを追加しました");
     }
@@ -1689,6 +1796,150 @@
     setTimeout(dismiss, duration);
   }
 
+  // --- 手動並び替え（D&D・キーボード共通） ---
+  function getDropPosition(targetEl, clientY) {
+    const rect = targetEl.getBoundingClientRect();
+    return clientY < rect.top + rect.height / 2 ? "before" : "after";
+  }
+
+  function clearAllDragIndicators() {
+    document
+      .querySelectorAll(".dragging, .drop-before, .drop-after, .drag-over")
+      .forEach(node => {
+        node.classList.remove("dragging", "drop-before", "drop-after", "drag-over");
+      });
+  }
+
+  function resetDragState() {
+    draggedTaskId = null;
+    dragSourceContext = null;
+    dragSourceGroup = null;
+    clearAllDragIndicators();
+  }
+
+  function reorderTaskRelative(sourceId, targetId, position, visibleList) {
+    if (!sourceId || !targetId || sourceId === targetId) {
+      return { moved: false, switchedToManual: false };
+    }
+    const sourceTask = tasks.find(t => t.id === sourceId && !isArchived(t));
+    const targetTask = tasks.find(t => t.id === targetId && !isArchived(t));
+    if (!sourceTask || !targetTask) {
+      return { moved: false, switchedToManual: false };
+    }
+
+    const allOrdered = getAllActiveTasksOrdered();
+    let allIds = allOrdered.map(t => t.id);
+    const visibleIds = Array.isArray(visibleList) ? visibleList.map(t => t.id) : [];
+
+    if (visibleIds.includes(sourceId) && visibleIds.includes(targetId)) {
+      const newVisibleIds = visibleIds.filter(id => id !== sourceId);
+      const targetIdx = newVisibleIds.indexOf(targetId);
+      if (targetIdx === -1) return { moved: false, switchedToManual: false };
+      const insertIdx = position === "after" ? targetIdx + 1 : targetIdx;
+      newVisibleIds.splice(insertIdx, 0, sourceId);
+
+      const unchanged =
+        newVisibleIds.length === visibleIds.length &&
+        newVisibleIds.every((id, i) => id === visibleIds[i]);
+      if (unchanged) {
+        return { moved: false, switchedToManual: false };
+      }
+
+      const visibleSet = new Set(visibleIds);
+      const slots = [];
+      allIds.forEach((id, idx) => {
+        if (visibleSet.has(id)) slots.push(idx);
+      });
+      if (slots.length === newVisibleIds.length) {
+        slots.forEach((slotIdx, i) => {
+          allIds[slotIdx] = newVisibleIds[i];
+        });
+      } else {
+        allIds = allIds.filter(id => id !== sourceId);
+        const fallbackIdx = allIds.indexOf(targetId);
+        allIds.splice(position === "after" ? fallbackIdx + 1 : fallbackIdx, 0, sourceId);
+      }
+    } else {
+      // クロスセクション／クロス日付での挿入
+      allIds = allIds.filter(id => id !== sourceId);
+      if (visibleIds.length > 0) {
+        const cleanVisible = visibleIds.filter(id => id !== sourceId);
+        const visibleSet = new Set(cleanVisible);
+        const slots = [];
+        allIds.forEach((id, idx) => {
+          if (visibleSet.has(id)) slots.push(idx);
+        });
+        if (slots.length === cleanVisible.length) {
+          slots.forEach((slotIdx, i) => {
+            allIds[slotIdx] = cleanVisible[i];
+          });
+        }
+      }
+      const targetIdx = allIds.indexOf(targetId);
+      if (targetIdx === -1) {
+        allIds.push(sourceId);
+      } else {
+        allIds.splice(position === "after" ? targetIdx + 1 : targetIdx, 0, sourceId);
+      }
+    }
+
+    const taskMap = new Map(tasks.map(t => [t.id, t]));
+    allIds.forEach((id, idx) => {
+      const t = taskMap.get(id);
+      if (t) t.order = idx;
+    });
+
+    const switchedToManual = el.sortBy.value !== "manual";
+    if (switchedToManual) {
+      el.sortBy.value = "manual";
+      saveCurrentSort("manual");
+      syncViewTabsUI();
+    }
+
+    selectedTaskId = sourceId;
+    recentlyArrivedTaskId = sourceId;
+    persistTasks();
+    render();
+    scrollToSelected();
+    setTimeout(() => {
+      if (recentlyArrivedTaskId === sourceId) recentlyArrivedTaskId = null;
+    }, 950);
+    focusActiveView();
+
+    return { moved: true, switchedToManual };
+  }
+
+  function moveSelectedTaskByKey(delta) {
+    if (!selectedTaskId || (delta !== -1 && delta !== 1)) return;
+
+    let groupList = null;
+    if (currentView === "list") {
+      if (el.filterStatus.value === "archived") return;
+      groupList = getFilteredTasks();
+    } else if (currentView === "today") {
+      const { overdue, todayPending, undated } = getTodayBuckets();
+      const candidates = [overdue, todayPending];
+      if (todayShowUndated) candidates.push(undated);
+      groupList = candidates.find(list => list.some(t => t.id === selectedTaskId)) || null;
+    } else if (currentView === "week") {
+      const { days, byDate, overdueOutside, undated } = getWeekData();
+      const candidates = [...days.map(d => byDate[d.dateStr]), overdueOutside, undated];
+      groupList = candidates.find(list => list.some(t => t.id === selectedTaskId)) || null;
+    }
+
+    if (!groupList || groupList.length < 2) return;
+    const idx = groupList.findIndex(t => t.id === selectedTaskId);
+    const neighborIdx = idx + delta;
+    if (idx === -1 || neighborIdx < 0 || neighborIdx >= groupList.length) return;
+
+    const neighbor = groupList[neighborIdx];
+    const position = delta < 0 ? "before" : "after";
+    const result = reorderTaskRelative(selectedTaskId, neighbor.id, position, groupList);
+    if (result.switchedToManual) {
+      showToast("↕ 並び替えを「手動順」に切り替えました");
+    }
+  }
+
   // --- イベントバインド ---
   function bindEvents() {
     // ビュー切替タブ
@@ -1700,9 +1951,21 @@
     el.statsArchived.addEventListener("click", openArchiveListView);
 
     // フィルター変更
-    [el.searchInput, el.filterStatus, el.filterCategory, el.filterPriority, el.sortBy].forEach(ctrl => {
-      ctrl.addEventListener("input", render);
-      ctrl.addEventListener("change", render);
+    [el.searchInput, el.filterStatus, el.filterCategory, el.filterPriority].forEach(ctrl => {
+      ctrl.addEventListener("input", () => {
+        if (ctrl === el.filterStatus) syncViewTabsUI();
+        render();
+      });
+      ctrl.addEventListener("change", () => {
+        if (ctrl === el.filterStatus) syncViewTabsUI();
+        render();
+      });
+    });
+
+    el.sortBy.addEventListener("change", () => {
+      saveCurrentSort(el.sortBy.value);
+      syncViewTabsUI();
+      render();
     });
 
     // 検索欄でEscape押下時
@@ -1758,6 +2021,7 @@
     el.btnPurgeArchivedBanner.addEventListener("click", handlePurgeArchived);
     el.btnExitArchive.addEventListener("click", () => {
       el.filterStatus.value = "all";
+      syncViewTabsUI();
       render();
       focusActiveView();
     });
@@ -1814,6 +2078,72 @@
       if (t) openModal(t);
     });
 
+    // 一覧テーブル ドラッグ＆ドロップ手動並び替え
+    el.tbody.addEventListener("dragstart", (e) => {
+      if (el.filterStatus.value === "archived") {
+        e.preventDefault();
+        return;
+      }
+      if (e.target.closest("button, a, input, select, textarea")) {
+        e.preventDefault();
+        return;
+      }
+      const tr = e.target.closest("tr[data-id]");
+      if (!tr) return;
+      draggedTaskId = tr.dataset.id;
+      dragSourceContext = "list";
+      dragSourceGroup = "list";
+      tr.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", draggedTaskId);
+      }
+    });
+
+    el.tbody.addEventListener("dragend", () => {
+      resetDragState();
+    });
+
+    el.tbody.addEventListener("dragover", (e) => {
+      if (dragSourceContext !== "list" || !draggedTaskId) return;
+      const tr = e.target.closest("tr[data-id]");
+      if (!tr || tr.dataset.id === draggedTaskId) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      el.tbody.querySelectorAll(".drop-before, .drop-after").forEach(n => {
+        n.classList.remove("drop-before", "drop-after");
+      });
+      const pos = getDropPosition(tr, e.clientY);
+      tr.classList.add(pos === "before" ? "drop-before" : "drop-after");
+    });
+
+    el.tbody.addEventListener("dragleave", (e) => {
+      if (!el.tbody.contains(e.relatedTarget)) {
+        el.tbody.querySelectorAll(".drop-before, .drop-after").forEach(n => {
+          n.classList.remove("drop-before", "drop-after");
+        });
+      }
+    });
+
+    el.tbody.addEventListener("drop", (e) => {
+      if (dragSourceContext !== "list") return;
+      const tr = e.target.closest("tr[data-id]");
+      if (!tr) {
+        resetDragState();
+        return;
+      }
+      e.preventDefault();
+      const sourceId = draggedTaskId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : "");
+      const targetId = tr.dataset.id;
+      const pos = getDropPosition(tr, e.clientY);
+      resetDragState();
+      if (!sourceId || !targetId || sourceId === targetId) return;
+      const result = reorderTaskRelative(sourceId, targetId, pos, getFilteredTasks());
+      if (result.switchedToManual) {
+        showToast("↕ 並び替えを「手動順」に切り替えました");
+      }
+    });
+
     // 今日ビューイベント委譲
     el.todayWrap.addEventListener("click", (e) => {
       const actionBtn = e.target.closest("[data-action]");
@@ -1868,6 +2198,122 @@
       },
       true
     );
+
+    // 今日ビュー ドラッグ＆ドロップ手動並び替え（＋今日セクションへのドロップ移動）
+    el.todayWrap.addEventListener("dragstart", (e) => {
+      if (e.target.closest("button, a, input, select, textarea")) {
+        e.preventDefault();
+        return;
+      }
+      const card = e.target.closest('.today-task-card[draggable="true"]');
+      if (!card) return;
+      draggedTaskId = card.dataset.id;
+      dragSourceContext = "today";
+      dragSourceGroup = card.dataset.group || "";
+      card.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", draggedTaskId);
+      }
+    });
+
+    el.todayWrap.addEventListener("dragend", () => {
+      resetDragState();
+    });
+
+    el.todayWrap.addEventListener("dragover", (e) => {
+      if (dragSourceContext !== "today" || !draggedTaskId) return;
+      const targetCard = e.target.closest('.today-task-card[draggable="true"]');
+      const todaySection = e.target.closest('.today-section[data-drop-today="true"]');
+
+      const canMoveToToday = dragSourceGroup === "overdue" || dragSourceGroup === "undated";
+
+      if (targetCard && targetCard.dataset.id !== draggedTaskId) {
+        const targetGroup = targetCard.dataset.group || "";
+        const sameGroup = targetGroup === dragSourceGroup;
+        const crossToToday = targetGroup === "today" && canMoveToToday;
+        if (sameGroup || crossToToday) {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+          el.todayWrap
+            .querySelectorAll(".drop-before, .drop-after, .drag-over")
+            .forEach(n => n.classList.remove("drop-before", "drop-after", "drag-over"));
+          const pos = getDropPosition(targetCard, e.clientY);
+          targetCard.classList.add(pos === "before" ? "drop-before" : "drop-after");
+          if (crossToToday && todaySection) todaySection.classList.add("drag-over");
+          return;
+        }
+      }
+
+      if (todaySection && canMoveToToday) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        el.todayWrap
+          .querySelectorAll(".drop-before, .drop-after, .drag-over")
+          .forEach(n => n.classList.remove("drop-before", "drop-after", "drag-over"));
+        todaySection.classList.add("drag-over");
+      }
+    });
+
+    el.todayWrap.addEventListener("dragleave", (e) => {
+      if (!el.todayWrap.contains(e.relatedTarget)) {
+        el.todayWrap
+          .querySelectorAll(".drop-before, .drop-after, .drag-over")
+          .forEach(n => n.classList.remove("drop-before", "drop-after", "drag-over"));
+      }
+    });
+
+    el.todayWrap.addEventListener("drop", (e) => {
+      if (dragSourceContext !== "today") return;
+      const sourceId = draggedTaskId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : "");
+      const sourceGroup = dragSourceGroup;
+      const targetCard = e.target.closest('.today-task-card[draggable="true"]');
+      const todaySection = e.target.closest('.today-section[data-drop-today="true"]');
+      const pos = targetCard ? getDropPosition(targetCard, e.clientY) : "after";
+      resetDragState();
+
+      if (!sourceId) return;
+      const { todayStr, overdue, todayPending, undated } = getTodayBuckets();
+      const groupMap = { overdue, today: todayPending, undated };
+      const canMoveToToday = sourceGroup === "overdue" || sourceGroup === "undated";
+
+      if (targetCard && targetCard.dataset.id !== sourceId) {
+        const targetGroup = targetCard.dataset.group || "";
+        if (targetGroup === sourceGroup) {
+          e.preventDefault();
+          const result = reorderTaskRelative(
+            sourceId,
+            targetCard.dataset.id,
+            pos,
+            groupMap[targetGroup] || []
+          );
+          if (result.switchedToManual) {
+            showToast("↕ 並び替えを「手動順」に切り替えました");
+          }
+          return;
+        }
+        if (targetGroup === "today" && canMoveToToday) {
+          e.preventDefault();
+          const task = tasks.find(t => t.id === sourceId);
+          if (!task) return;
+          task.dueDate = todayStr;
+          const result = reorderTaskRelative(sourceId, targetCard.dataset.id, pos, todayPending);
+          if (!result.moved) {
+            selectedTaskId = task.id;
+            persistTasks();
+            render();
+            focusActiveView();
+          }
+          showToast(`📅 「${task.title}」の期限を今日（${U.formatShortDateJP(todayStr)}）へ移動しました`);
+          return;
+        }
+      }
+
+      if (todaySection && canMoveToToday) {
+        e.preventDefault();
+        rescheduleTask(sourceId, todayStr);
+      }
+    });
 
     // 週次カレンダーイベント委譲
     el.weekWrap.addEventListener("click", (e) => {
@@ -1931,11 +2377,23 @@
       }
     });
 
-    // 週次カレンダー ドラッグ＆ドロップ期限変更
+    // 週次カレンダー ドラッグ＆ドロップ（期限変更＆同日/シェルフ内の手動並び替え）
     el.weekWrap.addEventListener("dragstart", (e) => {
+      if (e.target.closest("button, a, input, select, textarea")) {
+        e.preventDefault();
+        return;
+      }
       const card = e.target.closest(".week-card");
       if (!card) return;
+      const col = card.closest(".week-day-col[data-drop-date]");
+      const shelf = card.closest(".week-shelf[data-shelf-group]");
       draggedTaskId = card.dataset.id;
+      dragSourceContext = "week";
+      dragSourceGroup = col
+        ? "date:" + col.dataset.dropDate
+        : shelf
+          ? "shelf:" + shelf.dataset.shelfGroup
+          : "";
       card.classList.add("dragging");
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = "move";
@@ -1944,39 +2402,113 @@
     });
 
     el.weekWrap.addEventListener("dragend", () => {
-      draggedTaskId = null;
-      el.weekWrap.querySelectorAll(".dragging").forEach(n => n.classList.remove("dragging"));
-      el.weekWrap.querySelectorAll(".drag-over").forEach(n => n.classList.remove("drag-over"));
+      resetDragState();
     });
 
     el.weekWrap.addEventListener("dragover", (e) => {
+      if (dragSourceContext !== "week" || !draggedTaskId) return;
       const col = e.target.closest(".week-day-col[data-drop-date]");
-      if (!col || !draggedTaskId) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-      el.weekWrap.querySelectorAll(".week-day-col.drag-over").forEach(n => {
-        if (n !== col) n.classList.remove("drag-over");
-      });
-      col.classList.add("drag-over");
+      const shelf = e.target.closest(".week-shelf[data-shelf-group]");
+      const targetCard = e.target.closest(".week-card");
+
+      if (col) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        el.weekWrap
+          .querySelectorAll(".drop-before, .drop-after, .drag-over")
+          .forEach(n => n.classList.remove("drop-before", "drop-after", "drag-over"));
+        col.classList.add("drag-over");
+        if (targetCard && col.contains(targetCard) && targetCard.dataset.id !== draggedTaskId) {
+          const pos = getDropPosition(targetCard, e.clientY);
+          targetCard.classList.add(pos === "before" ? "drop-before" : "drop-after");
+        }
+        return;
+      }
+
+      if (
+        shelf &&
+        dragSourceGroup === "shelf:" + shelf.dataset.shelfGroup &&
+        targetCard &&
+        shelf.contains(targetCard) &&
+        targetCard.dataset.id !== draggedTaskId
+      ) {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        el.weekWrap
+          .querySelectorAll(".drop-before, .drop-after, .drag-over")
+          .forEach(n => n.classList.remove("drop-before", "drop-after", "drag-over"));
+        const pos = getDropPosition(targetCard, e.clientY);
+        targetCard.classList.add(pos === "before" ? "drop-before" : "drop-after");
+      }
     });
 
     el.weekWrap.addEventListener("dragleave", (e) => {
-      const col = e.target.closest(".week-day-col[data-drop-date]");
-      if (col && !col.contains(e.relatedTarget)) {
-        col.classList.remove("drag-over");
+      if (!el.weekWrap.contains(e.relatedTarget)) {
+        el.weekWrap
+          .querySelectorAll(".drop-before, .drop-after, .drag-over")
+          .forEach(n => n.classList.remove("drop-before", "drop-after", "drag-over"));
       }
     });
 
     el.weekWrap.addEventListener("drop", (e) => {
+      if (dragSourceContext !== "week") return;
       const col = e.target.closest(".week-day-col[data-drop-date]");
-      if (!col) return;
-      e.preventDefault();
-      col.classList.remove("drag-over");
-      const taskId = draggedTaskId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : "");
-      draggedTaskId = null;
-      const targetDate = col.dataset.dropDate;
-      if (taskId && targetDate) {
-        rescheduleTask(taskId, targetDate);
+      const shelf = e.target.closest(".week-shelf[data-shelf-group]");
+      const targetCard = e.target.closest(".week-card");
+      const sourceId = draggedTaskId || (e.dataTransfer ? e.dataTransfer.getData("text/plain") : "");
+      const sourceGroup = dragSourceGroup;
+      const pos = targetCard ? getDropPosition(targetCard, e.clientY) : "after";
+      resetDragState();
+
+      if (!sourceId) return;
+
+      if (col) {
+        e.preventDefault();
+        const targetDate = col.dataset.dropDate;
+        if (!targetDate) return;
+        const task = tasks.find(t => t.id === sourceId);
+        if (!task) return;
+
+        if (targetCard && col.contains(targetCard) && targetCard.dataset.id !== sourceId) {
+          const { byDate } = getWeekData();
+          const dayTasks = byDate[targetDate] || [];
+          const dateChanged = task.dueDate !== targetDate;
+          if (dateChanged) {
+            task.dueDate = targetDate;
+          }
+          const result = reorderTaskRelative(sourceId, targetCard.dataset.id, pos, dayTasks);
+          if (!result.moved && dateChanged) {
+            selectedTaskId = task.id;
+            persistTasks();
+            render();
+            focusActiveView();
+          }
+          if (dateChanged) {
+            showToast(`📅 「${task.title}」の期限を ${U.formatShortDateJP(targetDate)} に変更しました`);
+          } else if (result.switchedToManual) {
+            showToast("↕ 並び替えを「手動順」に切り替えました");
+          }
+          return;
+        }
+
+        rescheduleTask(sourceId, targetDate);
+        return;
+      }
+
+      if (
+        shelf &&
+        sourceGroup === "shelf:" + shelf.dataset.shelfGroup &&
+        targetCard &&
+        shelf.contains(targetCard) &&
+        targetCard.dataset.id !== sourceId
+      ) {
+        e.preventDefault();
+        const { overdueOutside, undated } = getWeekData();
+        const shelfList = shelf.dataset.shelfGroup === "overdueOutside" ? overdueOutside : undated;
+        const result = reorderTaskRelative(sourceId, targetCard.dataset.id, pos, shelfList);
+        if (result.switchedToManual) {
+          showToast("↕ 並び替えを「手動順」に切り替えました");
+        }
       }
     });
 
@@ -2064,8 +2596,8 @@
         if (currentView !== "list") {
           currentView = "list";
           saveCurrentView("list");
-          syncViewTabsUI();
         }
+        syncViewTabsUI();
         render();
         focusActiveView();
         return;
@@ -2098,6 +2630,17 @@
             setView("week");
             return;
           }
+        }
+
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowUp") {
+          e.preventDefault();
+          moveSelectedTaskByKey(-1);
+          return;
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowDown") {
+          e.preventDefault();
+          moveSelectedTaskByKey(1);
+          return;
         }
 
         if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey && !e.altKey) {
