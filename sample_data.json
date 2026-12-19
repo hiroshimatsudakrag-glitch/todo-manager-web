@@ -1,0 +1,53 @@
+[
+  {
+    "id": "sample_01",
+    "title": "朝のメールチェック＆返信",
+    "description": "毎営業日のルーチンタスク例です。完了すると翌営業日分が自動生成されます。",
+    "category": "仕事",
+    "priority": "中",
+    "dueDate": "2026-12-21",
+    "duration": 15,
+    "isRoutine": true,
+    "routineVal": 1,
+    "routineUnit": "weekdays",
+    "routineBasis": "due",
+    "nextGenerated": false,
+    "isCompleted": false,
+    "createdAt": "2026-12-19T00:00:00.000Z",
+    "completedAt": ""
+  },
+  {
+    "id": "sample_02",
+    "title": "週次レポートの提出",
+    "description": "毎週定例の進捗レポート作成",
+    "category": "仕事",
+    "priority": "高",
+    "dueDate": "2026-12-25",
+    "duration": 45,
+    "isRoutine": true,
+    "routineVal": 1,
+    "routineUnit": "weeks",
+    "routineBasis": "due",
+    "nextGenerated": false,
+    "isCompleted": false,
+    "createdAt": "2026-12-19T00:00:00.000Z",
+    "completedAt": ""
+  },
+  {
+    "id": "sample_03",
+    "title": "開発ドキュメントの整理",
+    "description": "通常タスク（非ルーチン）の例です。",
+    "category": "一般",
+    "priority": "低",
+    "dueDate": "",
+    "duration": 30,
+    "isRoutine": false,
+    "routineVal": 1,
+    "routineUnit": "days",
+    "routineBasis": "due",
+    "nextGenerated": false,
+    "isCompleted": false,
+    "createdAt": "2026-12-19T00:00:00.000Z",
+    "completedAt": ""
+  }
+]

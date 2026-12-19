@@ -1,0 +1,13 @@
+# 実データ・バックアップファイル（個人・業務データの誤コミット防止）
+todo_data.json
+todo_backup_*.json
+todo_archive_*.json
+*.local.json
+
+# OS / エディタ生成ファイル
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+.vscode/
+.idea/

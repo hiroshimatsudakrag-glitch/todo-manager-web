@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TODOマネージャー（ルーチン・所要時間対応）</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="icon" type="image/x-icon" href="assets/icon.ico" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>✓ TODO マネージャー</span>
+      <span class="brand-badge">ブラウザ版 / ルーチン＆所要時間対応</span>
+    </div>
+    <div class="stats-area">
+      <div class="progress-wrap">
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+        <span id="statsSummary">0/0件 (0%)</span>
+      </div>
+      <span class="stat-pill time" id="statsDuration">⏱ 残り時間: 0分</span>
+      <span class="stat-pill overdue" id="statsOverdue" style="display: none;">⚠️ 期限超過: 0件</span>
+      <button type="button" class="stat-pill archived" id="statsArchived" style="display: none;" title="クリックしてアーカイブ一覧を表示">📦 アーカイブ: 0件</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="sync-bar" id="syncBar">
+      <div class="sync-info">
+        <span class="sync-dot" id="syncDot"></span>
+        <span id="syncStatusText">保存先: ブラウザ内部（PCのファイルへ直接保存・自動同期するには右のボタンでファイルを選択してください）</span>
+      </div>
+      <div class="btn-group">
+        <button type="button" class="btn-sm btn-reconnect" id="btnReconnect" style="display: none;">⚡ 前回のファイルと再接続</button>
+        <button type="button" class="btn-sm btn-sync-active" id="btnOpenFile" title="既存のJSONデータファイルを選んで同期開始">📂 データファイルを開く (自動同期)</button>
+        <button type="button" class="btn-sm" id="btnCreateFile" title="新しいJSONデータファイルをPCに作成して同期開始">🆕 新規データファイル作成</button>
+        <button type="button" class="btn-sm" id="btnReloadFile" style="display: none;" title="ディスク上のファイルから最新状態を再読込">🔄 ファイル再読込</button>
+        <button type="button" class="btn-sm" id="btnDisconnectFile" style="display: none;" title="ファイル連携を解除しブラウザ保存のみに戻す">🔌 連携解除</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="view-tabs-row" role="tablist" aria-label="表示ビュー切替">
+        <div class="view-tabs">
+          <button type="button" class="view-tab active" role="tab" aria-selected="true" data-view="list">
+            📋 一覧ビュー <span class="kbd-hint">1</span>
+          </button>
+          <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="today">
+            ☀ 今日ビュー <span class="view-tab-badge" id="todayTabBadge" style="display: none;">0</span> <span class="kbd-hint">2</span>
+          </button>
+          <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="week">
+            📅 週次カレンダー <span class="kbd-hint">3</span>
+          </button>
+        </div>
+        <span class="view-context-hint" id="viewContextHint"></span>
+      </div>
+
+      <div class="filter-row">
+        <div class="filter-group">
+          <label for="searchInput">🔍 検索 <span class="kbd-hint">/</span></label>
+          <input type="text" id="searchInput" placeholder="タイトル・メモ検索..." style="width: 175px;" />
+        </div>
+
+        <div class="filter-group" id="filterStatusGroup">
+          <label for="filterStatus">状態 <span class="kbd-hint">Alt+1~6</span></label>
+          <select id="filterStatus">
+            <option value="all">すべて</option>
+            <option value="pending">未完了</option>
+            <option value="completed">完了済み</option>
+            <option value="overdue">期限切れ</option>
+            <option value="routine">🔄 ルーチン</option>
+            <option value="archived">📦 アーカイブ</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="filterCategory">カテゴリ</label>
+          <select id="filterCategory">
+            <option value="all">すべて</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label for="filterPriority">優先度</label>
+          <select id="filterPriority">
+            <option value="all">すべて</option>
+            <option value="高">高</option>
+            <option value="中">中</option>
+            <option value="低">低</option>
+          </select>
+        </div>
+
+        <div class="filter-group" id="sortByGroup">
+          <label for="sortBy">並び替え</label>
+          <select id="sortBy">
+            <option value="dueDate">期限日順</option>
+            <option value="priority">優先度順</option>
+            <option value="duration">所要時間長い順</option>
+            <option value="createdDesc">新しい順</option>
+            <option value="createdAsc">古い順</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <div class="btn-group">
+          <button type="button" class="btn-primary" id="btnAdd">
+            ＋ 新規タスク追加 <span class="kbd-hint">Alt+N / N</span>
+          </button>
+          <button type="button" id="btnToggle">
+            ✓ 完了切替 <span class="kbd-hint">Space</span>
+          </button>
+          <button type="button" id="btnEdit">
+            ✏ 編集 <span class="kbd-hint">Enter / E</span>
+          </button>
+          <button type="button" class="btn-danger-outline" id="btnDelete">
+            🗑 削除 <span class="kbd-hint">Delete</span>
+          </button>
+        </div>
+
+        <div class="btn-group">
+          <button type="button" class="btn-sm btn-archive-tool" id="btnCleanup" title="完了済みタスクのアーカイブや一括削除を行う">
+            🧹 完了整理 <span class="btn-badge" id="cleanupBadge" style="display: none;">0</span>
+          </button>
+          <button type="button" class="btn-sm" id="btnExport" title="JSONファイルとしてバックアップ保存">
+            💾 バックアップ保存
+          </button>
+          <button type="button" class="btn-sm" id="btnImport" title="JSONバックアップから復元">
+            📂 バックアップ読込
+          </button>
+          <input type="file" id="importFileInput" accept=".json" style="display: none;" />
+        </div>
+      </div>
+    </section>
+
+    <section class="table-wrap" id="tableWrap" tabindex="0">
+      <div class="archive-banner" id="archiveBanner" style="display: none;">
+        <div class="archive-banner-info">
+          <strong>📦 アーカイブ一覧を表示中</strong>
+          <span id="archiveBannerCount">0件</span>
+          <span class="archive-banner-note">（通常の進捗・残り時間集計からは除外されています）</span>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="btn-sm" id="btnRestoreSelected">↩ 選択タスクを復元</button>
+          <button type="button" class="btn-sm btn-danger-outline" id="btnPurgeArchivedBanner">🗑 アーカイブを全削除</button>
+          <button type="button" class="btn-sm" id="btnExitArchive">← 通常一覧へ戻る</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th class="status-cell">状態</th>
+            <th>タスク名 / メモ</th>
+            <th>カテゴリ</th>
+            <th>優先度</th>
+            <th>所要時間</th>
+            <th>期限 / ルーチン</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="taskTableBody"></tbody>
+      </table>
+      <div class="empty-state" id="emptyState" style="display: none;">
+        条件に一致するタスクがありません。<br />
+        「＋ 新規タスク追加」または <strong>Nキー</strong> / <strong>Alt+N</strong> で新しいタスクを登録してください。
+      </div>
+    </section>
+
+    <!-- 今日ビュー -->
+    <section class="today-wrap" id="todayWrap" tabindex="0" style="display: none;"></section>
+
+    <!-- 週次カレンダービュー -->
+    <section class="week-wrap" id="weekWrap" tabindex="0" style="display: none;"></section>
+  </main>
+
+  <footer>
+    <span id="displayCount">表示中: 0 件</span>
+    <span>
+      <strong>【ショートカット】</strong>
+      <code>1/2/3</code>: ビュー切替 |
+      <code>↑↓</code>: カーソル移動 |
+      <code>←→</code>: 週移動 |
+      <code>Space</code>: 完了切替 |
+      <code>Ctrl+Z</code>: 完了を元に戻す |
+      <code>Alt+N</code> / <code>N</code>: 新規追加 |
+      <code>Enter</code> / <code>E</code>: 編集 |
+      <code>Del</code>: 削除 |
+      <code>/</code> / <code>Alt+F</code>: 検索 (<code>Esc</code>で解除) |
+      <code>Alt+1~6</code>: 状態切替
+    </span>
+  </footer>
+
+  <!-- 追加・編集モーダル -->
+  <div class="modal-backdrop" id="taskModalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2 id="modalTitle">新規タスクの追加</h2>
+        <button type="button" class="btn-sm" id="btnModalClose">✕</button>
+      </div>
+      <form id="taskForm">
+        <div class="modal-body">
+          <div class="form-field">
+            <label for="inputTitle">タスク名 *</label>
+            <input type="text" id="inputTitle" required placeholder="例：週次レポートの作成" />
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
+              <label for="inputCategory">カテゴリ（入力・選択可）</label>
+              <input type="text" id="inputCategory" list="categorySuggestions" placeholder="一般" />
+              <datalist id="categorySuggestions"></datalist>
+            </div>
+            <div class="form-field">
+              <label for="inputPriority">優先度</label>
+              <select id="inputPriority">
+                <option value="高">高</option>
+                <option value="中" selected>中</option>
+                <option value="低">低</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-field">
+              <label for="inputDueDate">期限日</label>
+              <input type="date" id="inputDueDate" />
+              <div class="quick-pills">
+                <button type="button" class="btn-sm" data-days="0">今日</button>
+                <button type="button" class="btn-sm" data-days="1">明日</button>
+                <button type="button" class="btn-sm" data-days="7">1週間後</button>
+                <button type="button" class="btn-sm" id="btnClearDue">クリア</button>
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="inputDuration">所要時間（分）</label>
+              <input type="number" id="inputDuration" min="0" step="5" placeholder="例: 30" />
+              <div class="quick-pills">
+                <button type="button" class="btn-sm" data-min="15">15分</button>
+                <button type="button" class="btn-sm" data-min="30">30分</button>
+                <button type="button" class="btn-sm" data-min="60">1時間</button>
+                <button type="button" class="btn-sm" data-min="120">2時間</button>
+                <button type="button" class="btn-sm" data-min="0">クリア</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ルーチン設定 -->
+          <div class="routine-box">
+            <label class="routine-toggle">
+              <input type="checkbox" id="inputIsRoutine" />
+              <span>🔄 ルーチンタスクとして設定（完了時に次回分を自動生成）</span>
+            </label>
+            <div class="routine-settings" id="routineSettings">
+              <div class="inline-inputs">
+                <span>間隔：</span>
+                <input type="number" id="inputRoutineVal" min="1" max="365" value="1" style="width: 70px;" />
+                <select id="inputRoutineUnit">
+                  <option value="days">日ごと</option>
+                  <option value="weeks">週間ごと</option>
+                  <option value="months">ヶ月ごと</option>
+                  <option value="weekdays">営業日（月〜金）ごと</option>
+                </select>
+              </div>
+              <div class="quick-pills">
+                <button type="button" class="btn-sm routine-preset" data-val="1" data-unit="days">毎日</button>
+                <button type="button" class="btn-sm routine-preset" data-val="1" data-unit="weekdays">毎営業日</button>
+                <button type="button" class="btn-sm routine-preset" data-val="1" data-unit="weeks">毎週</button>
+                <button type="button" class="btn-sm routine-preset" data-val="2" data-unit="weeks">隔週</button>
+                <button type="button" class="btn-sm routine-preset" data-val="1" data-unit="months">毎月</button>
+              </div>
+              <div class="inline-inputs" style="font-size: 0.8rem; color: #495057;">
+                <span>次回期限の基準：</span>
+                <label style="font-weight: 400; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;">
+                  <input type="radio" name="routineBasis" value="due" checked /> 元の期限日＋間隔
+                </label>
+                <label style="font-weight: 400; display: inline-flex; align-items: center; gap: 4px; cursor: pointer;">
+                  <input type="radio" name="routineBasis" value="completed" /> 完了した日＋間隔
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label for="inputDesc">詳細メモ</label>
+            <textarea id="inputDesc" rows="3" placeholder="補足事項や手順など..."></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btnCancelModal">キャンセル <span class="kbd-hint">Esc</span></button>
+          <button type="submit" class="btn-primary" id="btnSaveModal">保存する <span class="kbd-hint">Ctrl+Enter</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 完了済み整理モーダル -->
+  <div class="modal-backdrop" id="cleanupModalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cleanupModalTitle">
+      <div class="modal-header">
+        <h2 id="cleanupModalTitle">🧹 完了済みタスクの整理</h2>
+        <button type="button" class="btn-sm" id="btnCleanupClose">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="cleanup-section">
+          <h3>未アーカイブの完了済みタスク</h3>
+          <p class="cleanup-desc">
+            ルーチン完了履歴などで増えた完了済みタスクを、まとめてアーカイブ（一覧から非表示・履歴保存）または完全削除できます。
+          </p>
+          <div class="cleanup-options">
+            <label class="cleanup-radio">
+              <input type="radio" name="cleanupScope" value="all" checked />
+              <span>すべての完了済みタスク</span>
+              <span class="badge badge-cat" id="cleanupCountAll">0件</span>
+            </label>
+            <label class="cleanup-radio">
+              <input type="radio" name="cleanupScope" value="older" />
+              <span>
+                完了から
+                <input type="number" id="cleanupOlderDays" min="1" max="3650" value="7" class="inline-num-input" />
+                日以上経過したタスク
+              </span>
+              <span class="badge badge-cat" id="cleanupCountOlder">0件</span>
+            </label>
+            <label class="cleanup-radio">
+              <input type="radio" name="cleanupScope" value="routine" />
+              <span>🔄 ルーチンタスクの完了履歴のみ</span>
+              <span class="badge badge-routine" id="cleanupCountRoutine">0件</span>
+            </label>
+          </div>
+          <div class="cleanup-match-bar">
+            <span id="cleanupMatchSummary">対象タスク: 0 件</span>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn-primary" id="btnBulkArchive">📦 アーカイブへ移動</button>
+            <button type="button" class="btn-danger-outline" id="btnBulkDelete">🗑 対象を完全削除</button>
+          </div>
+        </div>
+
+        <div class="cleanup-section cleanup-section-archived">
+          <h3>📦 アーカイブ済みタスクの管理</h3>
+          <p class="cleanup-desc" id="archivedSummaryText">現在アーカイブ済みのタスクはありません。</p>
+          <div class="btn-group">
+            <button type="button" class="btn-sm" id="btnViewArchived">📋 アーカイブ一覧を表示</button>
+            <button type="button" class="btn-sm" id="btnExportArchived">💾 アーカイブのみJSON書出</button>
+            <button type="button" class="btn-sm btn-danger-outline" id="btnPurgeArchived">🗑 アーカイブを全削除</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnCleanupDone">閉じる <span class="kbd-hint">Esc</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- file:// ダブルクリック起動でも CORS エラーにならないよう通常 script で順序読込 -->
+  <script src="js/utils.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

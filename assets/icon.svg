@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0d6efd"/>
+    </linearGradient>
+    <linearGradient id="chk" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#bg)"/>
+  <rect x="22" y="22" width="212" height="212" rx="44" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="4"/>
+  <!-- チェックリスト行 -->
+  <rect x="52" y="64" width="38" height="38" rx="10" fill="url(#chk)"/>
+  <path d="M62 83 L70 91 L83 75" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="106" y="74" width="96" height="18" rx="9" fill="#ffffff"/>
+
+  <rect x="52" y="114" width="38" height="38" rx="10" fill="url(#chk)"/>
+  <path d="M62 133 L70 141 L83 125" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="106" y="124" width="80" height="18" rx="9" fill="rgba(255,255,255,0.88)"/>
+
+  <rect x="52" y="164" width="38" height="38" rx="10" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="5"/>
+  <rect x="106" y="174" width="64" height="18" rx="9" fill="rgba(255,255,255,0.65)"/>
+</svg>
