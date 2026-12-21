@@ -759,12 +759,21 @@ tbody tr.just-arrived,
   border-color: #ffe08a;
 }
 
+.sync-bar.is-conflict {
+  background: #fff5f5;
+  border-color: #f5c2c7;
+}
+
 .sync-info {
   display: flex;
   align-items: center;
   gap: 8px;
   font-weight: 600;
   color: #495057;
+}
+
+.sync-bar.is-conflict .sync-info {
+  color: #842029;
 }
 
 .sync-dot {
@@ -784,6 +793,11 @@ tbody tr.just-arrived,
 .sync-bar.is-pending .sync-dot {
   background: #fd7e14;
   box-shadow: 0 0 0 3px rgba(253, 126, 20, 0.2);
+}
+
+.sync-bar.is-conflict .sync-dot {
+  background: #dc3545;
+  box-shadow: 0 0 0 3px rgba(220, 53, 69, 0.22);
 }
 
 .btn-sync-active {
@@ -806,6 +820,51 @@ tbody tr.just-arrived,
 .btn-reconnect:hover {
   background: #e8690a;
   border-color: #dc6509;
+}
+
+.btn-conflict {
+  background: #dc3545;
+  border-color: #dc3545;
+  color: #ffffff;
+}
+
+.btn-conflict:hover {
+  background: #bb2d3b;
+  border-color: #b02a37;
+}
+
+/* ファイル競合解決モーダル */
+.conflict-notice {
+  background: #fff5f5;
+  border: 1px solid #f5c2c7;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 0.88rem;
+  color: #842029;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.conflict-meta {
+  font-size: 0.8rem;
+  color: #6c757d;
+}
+
+.conflict-desc {
+  font-size: 0.85rem;
+  color: #495057;
+}
+
+.conflict-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.conflict-actions button {
+  justify-content: center;
+  padding: 9px 14px;
 }
 
 @media (max-width: 640px) {

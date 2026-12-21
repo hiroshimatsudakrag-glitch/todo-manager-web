@@ -15,7 +15,12 @@
   let pendingHandle = null;
   let lastSavedTime = "";
   let writeQueue = Promise.resolve();
-  let isWritingFile = false;
+  let pendingWriteCount = 0;
+  let lastKnownModified = null;
+  let lastKnownSize = null;
+  let lastKnownContent = null;
+  let hasConflict = false;
+  let lastConflictInfo = null;
 
   // --- localStorage ---
   function loadLocalTasks() {
@@ -106,6 +111,14 @@
     }
   }
 
+  function resetFileTracking() {
+    lastKnownModified = null;
+    lastKnownSize = null;
+    lastKnownContent = null;
+    hasConflict = false;
+    lastConflictInfo = null;
+  }
+
   // --- File System Access API ---
   async function readTasksFromHandle(handle) {
     const file = await handle.getFile();
@@ -119,8 +132,60 @@
       parsedTasks = parsed;
     }
     saveLocalTasks(parsedTasks);
+    lastKnownModified = file.lastModified;
+    lastKnownSize = file.size;
+    lastKnownContent = text;
+    hasConflict = false;
+    lastConflictInfo = null;
     lastSavedTime = new Date().toTimeString().slice(0, 8);
     return parsedTasks;
+  }
+
+  async function checkExternalUpdate() {
+    if (!fileHandle || pendingWriteCount > 0 || hasConflict) {
+      return { status: "skip" };
+    }
+    try {
+      const file = await fileHandle.getFile();
+      if (
+        lastKnownModified !== null &&
+        file.lastModified === lastKnownModified &&
+        file.size === lastKnownSize
+      ) {
+        return { status: "unchanged" };
+      }
+      const text = await file.text();
+      if (lastKnownContent !== null && text === lastKnownContent) {
+        // クラウド同期によるタイムスタンプ微調整のみの場合は静かにメタデータを追従
+        lastKnownModified = file.lastModified;
+        lastKnownSize = file.size;
+        return { status: "unchanged" };
+      }
+      let parsedTasks = [];
+      if (text.trim() !== "") {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed)) {
+          return { status: "retry" };
+        }
+        parsedTasks = parsed;
+      }
+      saveLocalTasks(parsedTasks);
+      lastKnownModified = file.lastModified;
+      lastKnownSize = file.size;
+      lastKnownContent = text;
+      hasConflict = false;
+      lastConflictInfo = null;
+      lastSavedTime = new Date().toTimeString().slice(0, 8);
+      return {
+        status: "updated",
+        handle: fileHandle,
+        tasks: parsedTasks,
+        lastModified: file.lastModified,
+      };
+    } catch (err) {
+      // クラウド同期の書き込み途中などで一時的に読めない・JSONパースできない場合は次回に回す
+      return { status: "retry", error: err };
+    }
   }
 
   async function checkSavedFileHandle() {
@@ -143,25 +208,75 @@
     }
   }
 
-  function queueFileWrite(tasks, onSaved, onError) {
+  function queueFileWrite(tasks, onSaved, onError, onConflict, options = {}) {
     if (!fileHandle) return;
-    isWritingFile = true;
+    const force = Boolean(options && options.force);
+    pendingWriteCount++;
     const snapshot = JSON.stringify(tasks, null, 2);
     writeQueue = writeQueue.then(async () => {
-      if (!fileHandle) return;
+      if (!fileHandle) {
+        pendingWriteCount = Math.max(0, pendingWriteCount - 1);
+        return;
+      }
       try {
+        if (!force) {
+          if (hasConflict) {
+            if (onConflict) onConflict(lastConflictInfo || { fileName: fileHandle.name, diskLastModified: null });
+            return;
+          }
+          if (lastKnownModified !== null) {
+            const currentFile = await fileHandle.getFile();
+            const metaChanged =
+              currentFile.lastModified !== lastKnownModified ||
+              currentFile.size !== lastKnownSize;
+            if (metaChanged) {
+              const diskText = await currentFile.text();
+              if (lastKnownContent !== null && diskText === lastKnownContent) {
+                lastKnownModified = currentFile.lastModified;
+                lastKnownSize = currentFile.size;
+              } else {
+                hasConflict = true;
+                lastConflictInfo = {
+                  fileName: fileHandle.name,
+                  diskLastModified: currentFile.lastModified,
+                };
+                if (onConflict) onConflict(lastConflictInfo);
+                return;
+              }
+            }
+          }
+        }
+
         const writable = await fileHandle.createWritable();
         await writable.write(snapshot);
         await writable.close();
+        try {
+          const updatedFile = await fileHandle.getFile();
+          lastKnownModified = updatedFile.lastModified;
+          lastKnownSize = updatedFile.size;
+        } catch (e) {
+          lastKnownModified = Date.now();
+          lastKnownSize = snapshot.length;
+        }
+        lastKnownContent = snapshot;
+        hasConflict = false;
+        lastConflictInfo = null;
         lastSavedTime = new Date().toTimeString().slice(0, 8);
         if (onSaved) onSaved();
       } catch (err) {
         console.error("File write failed:", err);
         if (onError) onError(err);
       } finally {
-        isWritingFile = false;
+        pendingWriteCount = Math.max(0, pendingWriteCount - 1);
       }
     });
+  }
+
+  function forceOverwriteCurrentFile(tasks, onSaved, onError) {
+    if (!fileHandle) return;
+    hasConflict = false;
+    lastConflictInfo = null;
+    queueFileWrite(tasks, onSaved, onError, null, { force: true });
   }
 
   async function openExistingFile() {
@@ -183,8 +298,9 @@
     });
     fileHandle = handle;
     pendingHandle = null;
+    resetFileTracking();
     await saveHandleToIDB(handle);
-    queueFileWrite(tasks, onSaved, onError);
+    queueFileWrite(tasks, onSaved, onError, null, { force: true });
     return handle;
   }
 
@@ -214,6 +330,7 @@
   async function disconnectFile() {
     fileHandle = null;
     pendingHandle = null;
+    resetFileTracking();
     await clearHandleFromIDB();
   }
 
@@ -223,7 +340,9 @@
       fileHandle,
       pendingHandle,
       lastSavedTime,
-      isWritingFile,
+      isWritingFile: pendingWriteCount > 0,
+      hasConflict,
+      lastConflictInfo,
     };
   }
 
@@ -236,7 +355,9 @@
     isInitialized,
     markInitialized,
     checkSavedFileHandle,
+    checkExternalUpdate,
     queueFileWrite,
+    forceOverwriteCurrentFile,
     openExistingFile,
     createNewFile,
     reconnectPendingFile,

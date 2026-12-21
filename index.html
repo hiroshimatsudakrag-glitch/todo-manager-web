@@ -32,6 +32,7 @@
         <span id="syncStatusText">保存先: ブラウザ内部（PCのファイルへ直接保存・自動同期するには右のボタンでファイルを選択してください）</span>
       </div>
       <div class="btn-group">
+        <button type="button" class="btn-sm btn-conflict" id="btnResolveConflict" style="display: none;">⚠️ 競合を解決</button>
         <button type="button" class="btn-sm btn-reconnect" id="btnReconnect" style="display: none;">⚡ 前回のファイルと再接続</button>
         <button type="button" class="btn-sm btn-sync-active" id="btnOpenFile" title="既存のJSONデータファイルを選んで同期開始">📂 データファイルを開く (自動同期)</button>
         <button type="button" class="btn-sm" id="btnCreateFile" title="新しいJSONデータファイルをPCに作成して同期開始">🆕 新規データファイル作成</button>
@@ -354,6 +355,37 @@
       </div>
       <div class="modal-footer">
         <button type="button" id="btnCleanupDone">閉じる <span class="kbd-hint">Esc</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ファイル競合解決モーダル -->
+  <div class="modal-backdrop" id="conflictModalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="conflictModalTitle">
+      <div class="modal-header">
+        <h2 id="conflictModalTitle">⚠️ 外部でのファイル更新を検知しました</h2>
+        <button type="button" class="btn-sm" id="btnConflictClose">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="conflict-notice">
+          <p>
+            別のPCやクラウド同期（Google ドライブ等）によって
+            <strong id="conflictFileName">todo_data.json</strong>
+            が更新されているため、上書き防止として自動保存を一時停止しました。
+          </p>
+          <p class="conflict-meta" id="conflictDiskTime"></p>
+        </div>
+        <p class="conflict-desc">
+          どちらのデータを優先するか選択してください。迷った場合は、先に「このPCの内容をバックアップ保存」しておくと安全です。
+        </p>
+        <div class="conflict-actions">
+          <button type="button" class="btn-primary" id="btnConflictReload">🔄 ファイルの最新データを読み込む（おすすめ）</button>
+          <button type="button" id="btnConflictBackup">💾 このPCの内容をバックアップ保存</button>
+          <button type="button" class="btn-danger-outline" id="btnConflictOverwrite">⬆ このPCの内容でファイルを上書きする</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnConflictCancel">あとで解決する <span class="kbd-hint">Esc</span></button>
       </div>
     </div>
   </div>

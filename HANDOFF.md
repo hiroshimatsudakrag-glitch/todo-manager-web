@@ -85,13 +85,18 @@
 
 1. **二重保存**
    - すべての変更は `persistTasks()` を経由して `localStorage` へ即時保存され、ローカルファイルが接続されている場合は `TodoStorage.queueFileWrite()` によって JSON テキストとして非同期上書きされます。
-   - 連続操作によるファイル破損を防ぐため、Promise チェーン（`writeQueue`）で書き込みを直列化しています。
+   - 連続操作によるファイル破損を防ぐため、Promise チェーン（`writeQueue`）で書き込みを直列化し、`pendingWriteCount` で書き込み中状態を管理しています。
    - 書き込み途中のタブ閉じ防止のため `beforeunload` で `isWritingFile` を監視しています。
-2. **再接続フロー**
+2. **複数PC・クラウド同期フォルダ向けセーフティ機構（外部更新検知＆競合ガード）**
+   - Google ドライブ（デスクトップ版）や OneDrive / Dropbox の同期フォルダ上に `todo_data.json` を配置して複数PCから共有する運用に対応しています。
+   - 読み込み・書き込み完了時のファイルメタデータ（`lastModified`, `size`）とコンテンツ（`lastKnownContent`）を `js/storage.js` で追跡します。
+   - **自動再読み込み**: タブ復帰（`visibilitychange` / `focus`）および 30 秒ごとの定期チェック（`checkExternalUpdate()`）で外部更新を検知した場合、モーダル未表示かつドラッグ中でなければ自動で最新データを再読み込みします。なお、クラウド同期によるタイムスタンプ微調整のみで内容が同一の場合は誤検知せずメタデータのみ追従します。
+   - **保存直前の競合ガード**: `queueFileWrite()` 実行直前にディスク上のファイルが外部更新されていた場合、上書きを中断して `hasConflict` 状態へ移行し、競合解決モーダル（`#conflictModalBackdrop`）を表示します。ユーザーは「最新データを読み込む」「このPCの内容をバックアップ保存」「このPCの内容で上書き（`forceOverwriteCurrentFile()`）」を選択できます。
+3. **再接続フロー**
    - 接続した `FileSystemFileHandle` は IndexedDB（`TodoManagerFSDB`）に保存されます。
    - ページ再読み込み時に `queryPermission({ mode: "readwrite" })` を確認し、権限が `prompt` なら画面上部にオレンジ色の「再接続」ボタンを表示します。
    - **注意**: HTMLファイルの保存フォルダを移動するとブラウザ側のオリジン／パスが変わるため、移動後の初回起動時のみ「📂 データファイルを開く (自動同期)」から `todo_data.json` を選び直す必要があります。
-3. **フォールバック**
+4. **フォールバック**
    - File System Access API 非対応ブラウザやセキュリティポリシーで制限された環境では、自動的に手動エクスポート／インポート（ダウンロード保存・`<input type="file">` 読込）へフォールバックします。
 
 ---

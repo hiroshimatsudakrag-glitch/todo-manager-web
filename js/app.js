@@ -9,6 +9,8 @@
   const PRIO_WEIGHT = { "高": 1, "中": 2, "低": 3 };
   const COMPLETE_FADE_MS = 300;
   const COMPLETE_DELAY_MS = 560;
+  const EXTERNAL_CHECK_COOLDOWN_MS = 2000;
+  const EXTERNAL_POLL_INTERVAL_MS = 30000;
 
   let tasks = [];
   let selectedTaskId = null;
@@ -23,11 +25,15 @@
   let pendingCompleteTimers = new Map();
   let lastUndoAction = null;
   let recentlyArrivedTaskId = null;
+  let lastExternalCheckAt = 0;
+  let isCheckingExternalUpdate = false;
+  let externalCheckTimerId = null;
 
   // DOM要素
   const el = {
     syncBar: document.getElementById("syncBar"),
     syncStatusText: document.getElementById("syncStatusText"),
+    btnResolveConflict: document.getElementById("btnResolveConflict"),
     btnReconnect: document.getElementById("btnReconnect"),
     btnOpenFile: document.getElementById("btnOpenFile"),
     btnCreateFile: document.getElementById("btnCreateFile"),
@@ -91,6 +97,15 @@
     btnViewArchived: document.getElementById("btnViewArchived"),
     btnExportArchived: document.getElementById("btnExportArchived"),
     btnPurgeArchived: document.getElementById("btnPurgeArchived"),
+    // 競合解決モーダル
+    conflictModalBackdrop: document.getElementById("conflictModalBackdrop"),
+    conflictFileName: document.getElementById("conflictFileName"),
+    conflictDiskTime: document.getElementById("conflictDiskTime"),
+    btnConflictClose: document.getElementById("btnConflictClose"),
+    btnConflictCancel: document.getElementById("btnConflictCancel"),
+    btnConflictReload: document.getElementById("btnConflictReload"),
+    btnConflictBackup: document.getElementById("btnConflictBackup"),
+    btnConflictOverwrite: document.getElementById("btnConflictOverwrite"),
     importFileInput: document.getElementById("importFileInput"),
     toastContainer: document.getElementById("toastContainer"),
   };
@@ -204,6 +219,7 @@
       render();
     }
     updateSyncUI();
+    startExternalUpdateWatcher();
     focusActiveView();
   }
 
@@ -257,7 +273,8 @@
     S.queueFileWrite(
       tasks,
       () => updateSyncUI(),
-      () => showToast("⚠️ ファイルへの自動保存に失敗しました（ブラウザ内には保存済み）")
+      () => showToast("⚠️ ファイルへの自動保存に失敗しました（ブラウザ内には保存済み）"),
+      (info) => handleSyncConflict(info)
     );
   }
 
@@ -395,20 +412,140 @@
 
   async function handleDisconnectFile() {
     await S.disconnectFile();
+    closeConflictModal();
     updateSyncUI();
     showToast("🔌 ファイル連携を解除しました（今後はブラウザ内にのみ保存されます）");
   }
 
+  function formatDiskModifiedTime(ms) {
+    if (!ms || !Number.isFinite(ms)) return "";
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function openConflictModal(info) {
+    const syncState = S.getSyncState();
+    const conflictInfo = info || syncState.lastConflictInfo || {};
+    const fileName =
+      conflictInfo.fileName ||
+      (syncState.fileHandle ? syncState.fileHandle.name : "todo_data.json");
+    el.conflictFileName.textContent = fileName;
+    const formattedTime = formatDiskModifiedTime(conflictInfo.diskLastModified);
+    el.conflictDiskTime.textContent = formattedTime
+      ? `ディスク上の最終更新日時: ${formattedTime}`
+      : "";
+    el.conflictModalBackdrop.classList.add("open");
+  }
+
+  function closeConflictModal() {
+    if (!el.conflictModalBackdrop.classList.contains("open")) return;
+    el.conflictModalBackdrop.classList.remove("open");
+    focusActiveView();
+  }
+
+  function handleSyncConflict(info) {
+    updateSyncUI();
+    if (!el.conflictModalBackdrop.classList.contains("open")) {
+      openConflictModal(info);
+    }
+  }
+
+  async function handleConflictReload() {
+    try {
+      const result = await S.reloadCurrentFile();
+      if (!result) return;
+      tasks = result.tasks;
+      lastUndoAction = null;
+      refreshCategoryOptions();
+      render();
+      updateSyncUI();
+      closeConflictModal();
+      showToast(`🔄 「${result.handle.name}」の最新データ（${tasks.length} 件）を読み込みました`);
+    } catch (err) {
+      alert("最新データの読み込みに失敗しました: " + err.message);
+    }
+  }
+
+  function handleConflictOverwrite() {
+    if (!confirm("ファイル上の他端末での変更を破棄し、このPCの現在のタスク一覧で上書きしますか？")) {
+      return;
+    }
+    S.forceOverwriteCurrentFile(
+      tasks,
+      () => {
+        updateSyncUI();
+        closeConflictModal();
+        showToast("⬆ このPCの内容でファイルを上書き保存しました");
+      },
+      () => {
+        showToast("⚠️ ファイルへの上書き保存に失敗しました");
+      }
+    );
+  }
+
+  function canAutoReloadExternalUpdate() {
+    if (document.visibilityState !== "visible") return false;
+    if (draggedTaskId) return false;
+    if (el.modalBackdrop.classList.contains("open")) return false;
+    if (el.cleanupModalBackdrop.classList.contains("open")) return false;
+    if (el.conflictModalBackdrop.classList.contains("open")) return false;
+    return true;
+  }
+
+  async function checkAndApplyExternalUpdate(force = false) {
+    if (isCheckingExternalUpdate) return;
+    const syncState = S.getSyncState();
+    if (!syncState.fileHandle || syncState.hasConflict || syncState.isWritingFile) return;
+    if (!canAutoReloadExternalUpdate()) return;
+
+    const now = Date.now();
+    if (!force && now - lastExternalCheckAt < EXTERNAL_CHECK_COOLDOWN_MS) return;
+
+    isCheckingExternalUpdate = true;
+    lastExternalCheckAt = now;
+    try {
+      const result = await S.checkExternalUpdate();
+      if (result.status === "updated" && Array.isArray(result.tasks)) {
+        tasks = result.tasks;
+        lastUndoAction = null;
+        refreshCategoryOptions();
+        render();
+        updateSyncUI();
+        showToast(`🔄 他端末での更新を検知し、「${result.handle.name}」を再読み込みしました`);
+      }
+    } finally {
+      isCheckingExternalUpdate = false;
+    }
+  }
+
+  function startExternalUpdateWatcher() {
+    if (externalCheckTimerId !== null) return;
+    externalCheckTimerId = setInterval(() => {
+      checkAndApplyExternalUpdate(false);
+    }, EXTERNAL_POLL_INTERVAL_MS);
+  }
+
   function updateSyncUI() {
-    const { hasFSAPI, fileHandle, pendingHandle, lastSavedTime } = S.getSyncState();
-    el.syncBar.classList.remove("is-connected", "is-pending");
+    const { hasFSAPI, fileHandle, pendingHandle, lastSavedTime, hasConflict } = S.getSyncState();
+    el.syncBar.classList.remove("is-connected", "is-pending", "is-conflict");
+    el.btnResolveConflict.style.display = "none";
     el.btnReconnect.style.display = "none";
     el.btnReloadFile.style.display = "none";
     el.btnDisconnectFile.style.display = "none";
     el.btnOpenFile.style.display = "inline-flex";
     el.btnCreateFile.style.display = "inline-flex";
 
-    if (fileHandle) {
+    if (fileHandle && hasConflict) {
+      el.syncBar.classList.add("is-conflict");
+      el.syncStatusText.textContent = `同期競合: 「${fileHandle.name}」が他端末で更新されたため自動保存を一時停止中`;
+      el.btnResolveConflict.style.display = "inline-flex";
+      el.btnReloadFile.style.display = "inline-flex";
+      el.btnDisconnectFile.style.display = "inline-flex";
+      el.btnOpenFile.style.display = "none";
+      el.btnCreateFile.style.display = "none";
+    } else if (fileHandle) {
       el.syncBar.classList.add("is-connected");
       const timeInfo = lastSavedTime ? `（最終同期: ${lastSavedTime}）` : "";
       el.syncStatusText.textContent = `自動同期中: 「${fileHandle.name}」 に直接保存されます ${timeInfo}`;
@@ -2027,11 +2164,32 @@
     });
 
     // ファイル連携バー
+    el.btnResolveConflict.addEventListener("click", () => openConflictModal());
     el.btnOpenFile.addEventListener("click", handleConnectOpenFile);
     el.btnCreateFile.addEventListener("click", handleConnectCreateFile);
     el.btnReconnect.addEventListener("click", handleReconnectLastFile);
     el.btnReloadFile.addEventListener("click", handleReloadFile);
     el.btnDisconnectFile.addEventListener("click", handleDisconnectFile);
+
+    // 競合解決モーダル
+    el.btnConflictClose.addEventListener("click", closeConflictModal);
+    el.btnConflictCancel.addEventListener("click", closeConflictModal);
+    el.conflictModalBackdrop.addEventListener("click", (e) => {
+      if (e.target === el.conflictModalBackdrop) closeConflictModal();
+    });
+    el.btnConflictReload.addEventListener("click", handleConflictReload);
+    el.btnConflictBackup.addEventListener("click", exportBackup);
+    el.btnConflictOverwrite.addEventListener("click", handleConflictOverwrite);
+
+    // タブ復帰・ウィンドウフォーカス時に外部でのファイル更新を自動検知
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        checkAndApplyExternalUpdate(false);
+      }
+    });
+    window.addEventListener("focus", () => {
+      checkAndApplyExternalUpdate(false);
+    });
 
     window.addEventListener("beforeunload", (e) => {
       if (S.getSyncState().isWritingFile) {
@@ -2551,8 +2709,17 @@
     document.addEventListener("keydown", (e) => {
       const isTaskModalOpen = el.modalBackdrop.classList.contains("open");
       const isCleanupModalOpen = el.cleanupModalBackdrop.classList.contains("open");
+      const isConflictModalOpen = el.conflictModalBackdrop.classList.contains("open");
       const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
       const isTyping = ["input", "textarea", "select"].includes(activeTag);
+
+      if (isConflictModalOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeConflictModal();
+        }
+        return;
+      }
 
       if (isTaskModalOpen) {
         if (e.key === "Escape") {
