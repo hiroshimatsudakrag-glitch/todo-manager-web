@@ -1085,7 +1085,7 @@ button:disabled {
 }
 
 /* ================================
-   今日ビュー
+   日次ビュー
    ================================ */
 .today-wrap {
   display: flex;
@@ -1111,16 +1111,29 @@ button:disabled {
 .today-hero-left {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+
+.today-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .today-date-heading {
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   font-weight: 700;
   color: var(--text-main);
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  margin-left: 4px;
+}
+
+.badge-day-today {
+  background: #e7f1ff;
+  color: #0d6efd;
 }
 
 .today-metrics {
@@ -1206,6 +1219,22 @@ button:disabled {
   background: #fff9db;
   color: #b45309;
   border-bottom-color: #ffe08a;
+}
+
+.today-section.section-future .today-section-header {
+  background: #edf2ff;
+  color: #364fc7;
+  border-bottom-color: #bac8ff;
+}
+
+.today-section.section-past {
+  border-color: #f5c2c7;
+}
+
+.today-section.section-past .today-section-header {
+  background: #fff5f5;
+  color: #c92a2a;
+  border-bottom-color: #f5c2c7;
 }
 
 .today-section.section-done .today-section-header {

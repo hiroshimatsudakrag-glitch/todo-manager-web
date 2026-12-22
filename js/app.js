@@ -16,6 +16,7 @@
   let selectedTaskId = null;
   let editingTaskId = null;
   let currentView = "list"; // "list" | "today" | "week"
+  let dayOffset = 0;
   let weekOffset = 0;
   let weekShowCompleted = true;
   let todayShowUndated = false;
@@ -307,8 +308,8 @@
     if (currentView === "today") {
       el.viewContextHint.textContent =
         el.sortBy.value === "manual"
-          ? "手動順を反映中（ドラッグ＆ドロップや Alt+↑↓ で並び替え・今日へ移動可）"
-          : "期限超過＋今日のタスクに集中表示（ドラッグ＆ドロップや Alt+↑↓ で並び替え可）";
+          ? "手動順を反映中（←→で日付移動 / ドラッグ＆ドロップや Alt+↑↓ で並び替え可）"
+          : "日次ビュー（←→で前日・翌日へ移動 / 今日へ・明日へボタンやドラッグで日程調整可）";
     } else if (currentView === "week") {
       el.viewContextHint.textContent =
         "別の日へドラッグで期限変更 / 同じ列内でドラッグして並び替えできます";
@@ -715,35 +716,66 @@
     return list;
   }
 
+  function getDailyTargetDateStr() {
+    return U.addDaysStr(U.formatDate(new Date()), dayOffset);
+  }
+
+  function getDayOffsetLabel(offset) {
+    if (offset === 0) return "今日";
+    if (offset === 1) return "明日";
+    if (offset === -1) return "昨日";
+    if (offset > 1) return `${offset}日後`;
+    return `${Math.abs(offset)}日前`;
+  }
+
   function getTodayBuckets() {
     const todayStr = U.formatDate(new Date());
+    const tomorrowStr = U.addDaysStr(todayStr, 1);
+    const targetDateStr = U.addDaysStr(todayStr, dayOffset);
+    const isToday = dayOffset === 0;
+    const isPast = dayOffset < 0;
+    const isFuture = dayOffset > 0;
     const isManual = el.sortBy.value === "manual";
     const pool = tasks.filter(t => !isArchived(t) && matchesCommonFilters(t));
 
-    const overdue = pool
-      .filter(t => !t.isCompleted && t.dueDate && t.dueDate < todayStr)
-      .sort(
-        isManual
-          ? compareManualOrder
-          : (a, b) => {
-              if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
-              return sortByPriorityAndDue(a, b);
-            }
-      );
+    // 期限超過セクションは「今日」を表示しているときのみ上部表示
+    const overdue = isToday
+      ? pool
+          .filter(t => !t.isCompleted && t.dueDate && t.dueDate < todayStr)
+          .sort(
+            isManual
+              ? compareManualOrder
+              : (a, b) => {
+                  if (a.dueDate !== b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+                  return sortByPriorityAndDue(a, b);
+                }
+          )
+      : [];
 
-    const todayPending = pool
-      .filter(t => !t.isCompleted && t.dueDate === todayStr)
+    const dayPending = pool
+      .filter(t => !t.isCompleted && t.dueDate === targetDateStr)
       .sort(isManual ? compareManualOrder : sortByPriorityAndDue);
 
-    const todayCompleted = pool
-      .filter(t => t.isCompleted && (t.dueDate === todayStr || U.isSameLocalDate(t.completedAt, todayStr)))
+    const dayCompleted = pool
+      .filter(t => t.isCompleted && (t.dueDate === targetDateStr || U.isSameLocalDate(t.completedAt, targetDateStr)))
       .sort((a, b) => (b.completedAt || "").localeCompare(a.completedAt || ""));
 
     const undated = pool
       .filter(t => !t.isCompleted && !t.dueDate)
       .sort(isManual ? compareManualOrder : sortByPriorityAndDue);
 
-    return { todayStr, overdue, todayPending, todayCompleted, undated };
+    return {
+      todayStr,
+      tomorrowStr,
+      targetDateStr,
+      isToday,
+      isPast,
+      isFuture,
+      overdue,
+      dayPending,
+      dayCompleted,
+      undated,
+    };
   }
 
   function getWeekData() {
@@ -812,8 +844,8 @@
       return getFilteredTasks().map(t => t.id);
     }
     if (currentView === "today") {
-      const { overdue, todayPending, todayCompleted, undated } = getTodayBuckets();
-      const ordered = [...overdue, ...todayPending, ...todayCompleted];
+      const { overdue, dayPending, dayCompleted, undated } = getTodayBuckets();
+      const ordered = [...overdue, ...dayPending, ...dayCompleted];
       if (todayShowUndated) ordered.push(...undated);
       return ordered.map(t => t.id);
     }
@@ -970,7 +1002,7 @@
       : `表示中: ${filtered.length} 件`;
   }
 
-  function renderTodayCard(t, mode) {
+  function renderTodayCard(t, mode, ctx) {
     const routineBadge = t.isRoutine
       ? `<span class="badge badge-routine">🔄 ${U.escapeHtml(U.formatRoutineLabel(t))}</span>`
       : "";
@@ -978,9 +1010,13 @@
     const durBadge = durText
       ? `<span class="badge badge-duration">⏱ ${U.escapeHtml(durText)}</span>`
       : "";
-    const dueBadge = mode === "overdue" && t.dueDate
-      ? `<span class="due-overdue">⚠️ ${U.escapeHtml(U.formatShortDateJP(t.dueDate))}</span>`
-      : "";
+
+    let dueBadge = "";
+    if (mode === "overdue" && t.dueDate) {
+      dueBadge = `<span class="due-overdue">⚠️ ${U.escapeHtml(U.formatShortDateJP(t.dueDate))}</span>`;
+    } else if (mode === "today" && ctx.isPast) {
+      dueBadge = `<span class="due-overdue">⚠️ 超過</span>`;
+    }
 
     const cardClasses = [
       "today-task-card",
@@ -991,11 +1027,41 @@
       .filter(Boolean)
       .join(" ");
 
-    let quickBtn = "";
-    if (mode === "overdue" || mode === "undated") {
-      quickBtn = `<button type="button" class="btn-sm" data-action="move-today" title="期限を今日に設定">📅 今日へ</button>`;
+    const quickBtns = [];
+    if (mode === "overdue") {
+      quickBtns.push(
+        `<button type="button" class="btn-sm" data-action="move-date" data-date="${U.escapeHtml(ctx.todayStr)}" title="期限を今日に設定">📅 今日へ</button>`
+      );
+      quickBtns.push(
+        `<button type="button" class="btn-sm" data-action="move-date" data-date="${U.escapeHtml(ctx.tomorrowStr)}" title="期限を明日に設定">➡ 明日へ</button>`
+      );
+    } else if (mode === "today") {
+      if (t.dueDate !== ctx.todayStr) {
+        quickBtns.push(
+          `<button type="button" class="btn-sm" data-action="move-date" data-date="${U.escapeHtml(ctx.todayStr)}" title="期限を今日に設定">📅 今日へ</button>`
+        );
+      }
+      if (t.dueDate !== ctx.tomorrowStr) {
+        quickBtns.push(
+          `<button type="button" class="btn-sm" data-action="move-date" data-date="${U.escapeHtml(ctx.tomorrowStr)}" title="期限を明日に設定">➡ 明日へ</button>`
+        );
+      }
+    } else if (mode === "undated") {
+      if (ctx.targetDateStr !== ctx.todayStr && ctx.targetDateStr !== ctx.tomorrowStr) {
+        quickBtns.push(
+          `<button type="button" class="btn-sm" data-action="move-date" data-date="${U.escapeHtml(ctx.targetDateStr)}" title="期限を表示中の日（${U.escapeHtml(U.formatShortDateJP(ctx.targetDateStr))}）に設定">📅 ${U.escapeHtml(U.formatShortDateJP(ctx.targetDateStr))}へ</button>`
+        );
+      }
+      quickBtns.push(
+        `<button type="button" class="btn-sm" data-action="move-date" data-date="${U.escapeHtml(ctx.todayStr)}" title="期限を今日に設定">📅 今日へ</button>`
+      );
+      quickBtns.push(
+        `<button type="button" class="btn-sm" data-action="move-date" data-date="${U.escapeHtml(ctx.tomorrowStr)}" title="期限を明日に設定">➡ 明日へ</button>`
+      );
     } else if (mode === "done") {
-      quickBtn = `<button type="button" class="btn-sm" data-action="archive" title="アーカイブへ移動">📦</button>`;
+      quickBtns.push(
+        `<button type="button" class="btn-sm" data-action="archive" title="アーカイブへ移動">📦</button>`
+      );
     }
 
     const canDrag = mode !== "done";
@@ -1021,7 +1087,7 @@
           </div>
         </div>
         <div class="today-card-actions">
-          ${quickBtn}
+          ${quickBtns.join("")}
           <button type="button" class="btn-sm" data-action="edit" title="編集">✏</button>
           <button type="button" class="btn-sm btn-danger-outline" data-action="delete" title="削除">🗑</button>
         </div>
@@ -1030,14 +1096,30 @@
   }
 
   function renderTodayView() {
-    const { todayStr, overdue, todayPending, todayCompleted, undated } = getTodayBuckets();
-    const visibleIds = [...overdue, ...todayPending, ...todayCompleted];
+    const buckets = getTodayBuckets();
+    const {
+      todayStr,
+      tomorrowStr,
+      targetDateStr,
+      isToday,
+      isPast,
+      isFuture,
+      overdue,
+      dayPending,
+      dayCompleted,
+      undated,
+    } = buckets;
+    const offsetLabel = getDayOffsetLabel(dayOffset);
+    const shortTargetLabel = U.formatShortDateJP(targetDateStr);
+    const cardCtx = { todayStr, tomorrowStr, targetDateStr, isToday, isPast };
+
+    const visibleIds = [...overdue, ...dayPending, ...dayCompleted];
     if (todayShowUndated) visibleIds.push(...undated);
     ensureValidSelection(visibleIds.map(t => t.id));
 
-    const focusTotal = overdue.length + todayPending.length + todayCompleted.length;
-    const doneRate = focusTotal > 0 ? Math.round((todayCompleted.length / focusTotal) * 100) : 0;
-    const remainingMinutes = [...overdue, ...todayPending].reduce(
+    const focusTotal = overdue.length + dayPending.length + dayCompleted.length;
+    const doneRate = focusTotal > 0 ? Math.round((dayCompleted.length / focusTotal) * 100) : 0;
+    const remainingMinutes = [...overdue, ...dayPending].reduce(
       (sum, t) => sum + (parseInt(t.duration, 10) || 0),
       0
     );
@@ -1048,33 +1130,58 @@
           <div class="today-section section-overdue">
             <div class="today-section-header">
               <span>⚠️ 期限超過（${overdue.length}件）</span>
-              <button type="button" class="btn-sm" data-action="reschedule-all-overdue">📅 すべて今日へ移動</button>
+              <div class="btn-group">
+                <button type="button" class="btn-sm" data-action="reschedule-all-overdue" data-target-date="${U.escapeHtml(todayStr)}">📅 すべて今日へ</button>
+                <button type="button" class="btn-sm" data-action="reschedule-all-overdue" data-target-date="${U.escapeHtml(tomorrowStr)}">➡ すべて明日へ</button>
+              </div>
             </div>
             <div class="today-list" data-reorder-group="overdue">
-              ${overdue.map(t => renderTodayCard(t, "overdue")).join("")}
+              ${overdue.map(t => renderTodayCard(t, "overdue", cardCtx)).join("")}
             </div>
           </div>
         `
         : "";
 
-    const todayPendingHtml =
-      todayPending.length > 0
-        ? todayPending.map(t => renderTodayCard(t, "today")).join("")
+    const daySectionClass = isPast
+      ? "today-section section-past"
+      : isFuture
+        ? "today-section section-future"
+        : "today-section section-today";
+
+    const daySectionTitle = isToday
+      ? `🔔 今日が期限（未完了 ${dayPending.length}件）`
+      : isPast
+        ? `⚠️ ${U.escapeHtml(shortTargetLabel)} が期限（期限超過 ${dayPending.length}件）`
+        : `📅 ${U.escapeHtml(shortTargetLabel)} が期限（未完了 ${dayPending.length}件）`;
+
+    const pastBulkBtns =
+      isPast && dayPending.length > 0
+        ? `
+          <div class="btn-group">
+            <button type="button" class="btn-sm" data-action="reschedule-day-pending" data-from-date="${U.escapeHtml(targetDateStr)}" data-target-date="${U.escapeHtml(todayStr)}">📅 すべて今日へ</button>
+            <button type="button" class="btn-sm" data-action="reschedule-day-pending" data-from-date="${U.escapeHtml(targetDateStr)}" data-target-date="${U.escapeHtml(tomorrowStr)}">➡ すべて明日へ</button>
+          </div>
+        `
+        : "";
+
+    const dayPendingHtml =
+      dayPending.length > 0
+        ? dayPending.map(t => renderTodayCard(t, "today", cardCtx)).join("")
         : `<div class="today-empty">${
-            todayCompleted.length > 0 && overdue.length === 0
-              ? "🎉 今日の予定タスクはすべて完了しました！"
-              : "今日が期限の未完了タスクはありません。「＋ 今日のタスクを追加」から登録できます。"
+            dayCompleted.length > 0 && overdue.length === 0
+              ? `🎉 ${isToday ? "今日" : U.escapeHtml(shortTargetLabel)}の予定タスクはすべて完了しました！`
+              : `${isToday ? "今日" : U.escapeHtml(shortTargetLabel)}が期限の未完了タスクはありません。「＋ タスクを追加」から登録できます。`
           }</div>`;
 
-    const todayDoneSectionHtml =
-      todayCompleted.length > 0
+    const dayDoneSectionHtml =
+      dayCompleted.length > 0
         ? `
           <div class="today-section section-done">
             <div class="today-section-header">
-              <span>✅ 今日完了したタスク（${todayCompleted.length}件）</span>
+              <span>✅ ${isToday ? "今日完了したタスク" : `${U.escapeHtml(shortTargetLabel)} に完了したタスク`}（${dayCompleted.length}件）</span>
             </div>
             <div class="today-list">
-              ${todayCompleted.map(t => renderTodayCard(t, "done")).join("")}
+              ${dayCompleted.map(t => renderTodayCard(t, "done", cardCtx)).join("")}
             </div>
           </div>
         `
@@ -1085,48 +1192,58 @@
         ? `
           <details class="today-section today-collapsible" id="todayUndatedDetails" ${todayShowUndated ? "open" : ""}>
             <summary class="today-collapsible-summary">
-              <span>📌 期限未設定の未完了タスク（${undated.length}件）— クリックして今日に割り当て</span>
+              <span>📌 期限未設定の未完了タスク（${undated.length}件）— クリックして日程に割り当て</span>
               <span>${todayShowUndated ? "▲ 閉じる" : "▼ 開く"}</span>
             </summary>
             <div class="today-list" data-reorder-group="undated">
-              ${undated.map(t => renderTodayCard(t, "undated")).join("")}
+              ${undated.map(t => renderTodayCard(t, "undated", cardCtx)).join("")}
             </div>
           </details>
         `
         : "";
 
+    const overdueMetricCount = isToday ? overdue.length : isPast ? dayPending.length : 0;
+    const addBtnLabel = isToday ? "＋ 今日のタスクを追加" : `＋ ${shortTargetLabel} のタスクを追加`;
+
     el.todayWrap.innerHTML = `
       <div class="today-hero">
         <div class="today-hero-left">
-          <div class="today-date-heading">☀ ${U.escapeHtml(U.formatDateJP(todayStr))}</div>
+          <div class="today-nav">
+            <button type="button" class="btn-sm" data-action="day-prev" title="前の日へ (←)">◀ 前日</button>
+            <button type="button" class="btn-sm ${isToday ? "btn-primary" : ""}" data-action="day-today">今日</button>
+            <button type="button" class="btn-sm" data-action="day-next" title="次の日へ (→)">翌日 ▶</button>
+            <span class="today-date-heading">☀ ${U.escapeHtml(U.formatDateJP(targetDateStr))}</span>
+            <span class="badge ${isToday ? "badge-day-today" : "badge-cat"}">${U.escapeHtml(offsetLabel)}</span>
+          </div>
           <div class="today-metrics">
             <div class="progress-wrap">
               <div class="today-progress-track"><div class="today-progress-fill" style="width:${doneRate}%"></div></div>
-              <span><strong>${todayCompleted.length}/${focusTotal}件</strong> 完了 (${doneRate}%)</span>
+              <span><strong>${dayCompleted.length}/${focusTotal}件</strong> 完了 (${doneRate}%)</span>
             </div>
-            <span class="today-metric-pill time">⏱ 今日の残り作業: ${U.escapeHtml(U.formatDuration(remainingMinutes) || "0分")}</span>
-            ${overdue.length > 0 ? `<span class="today-metric-pill overdue">⚠️ 期限超過: ${overdue.length}件</span>` : ""}
-            ${todayPending.length === 0 && overdue.length === 0 && todayCompleted.length > 0 ? `<span class="today-metric-pill done">🎉 オールクリア</span>` : ""}
+            <span class="today-metric-pill time">⏱ ${U.escapeHtml(offsetLabel)}の残り作業: ${U.escapeHtml(U.formatDuration(remainingMinutes) || "0分")}</span>
+            ${overdueMetricCount > 0 ? `<span class="today-metric-pill overdue">⚠️ 期限超過: ${overdueMetricCount}件</span>` : ""}
+            ${dayPending.length === 0 && overdue.length === 0 && dayCompleted.length > 0 ? `<span class="today-metric-pill done">🎉 オールクリア</span>` : ""}
           </div>
         </div>
-        <button type="button" class="btn-primary" data-action="add-for-date" data-date="${U.escapeHtml(todayStr)}">
-          ＋ 今日のタスクを追加
+        <button type="button" class="btn-primary" data-action="add-for-date" data-date="${U.escapeHtml(targetDateStr)}">
+          ${U.escapeHtml(addBtnLabel)}
         </button>
       </div>
       ${overdueSectionHtml}
-      <div class="today-section section-today" data-drop-today="true">
+      <div class="${daySectionClass}" data-drop-today="true">
         <div class="today-section-header">
-          <span>🔔 今日が期限（未完了 ${todayPending.length}件）</span>
+          <span>${daySectionTitle}</span>
+          ${pastBulkBtns}
         </div>
         <div class="today-list" data-reorder-group="today">
-          ${todayPendingHtml}
+          ${dayPendingHtml}
         </div>
       </div>
-      ${todayDoneSectionHtml}
+      ${dayDoneSectionHtml}
       ${undatedSectionHtml}
     `;
 
-    el.displayCount.textContent = `今日ビュー: 残り ${overdue.length + todayPending.length} 件 / 今日完了 ${todayCompleted.length} 件`;
+    el.displayCount.textContent = `日次ビュー (${offsetLabel}): 残り ${overdue.length + dayPending.length} 件 / 完了 ${dayCompleted.length} 件`;
   }
 
   function renderWeekCard(t, showDueBadge = false) {
@@ -1565,18 +1682,49 @@
     focusActiveView();
   }
 
-  function rescheduleAllOverdueToToday() {
+  function rescheduleAllOverdueToDate(targetDateStr) {
     const todayStr = U.formatDate(new Date());
+    const destDate = targetDateStr || todayStr;
     const targets = tasks.filter(
       t => !isArchived(t) && !t.isCompleted && t.dueDate && t.dueDate < todayStr && matchesCommonFilters(t)
     );
     if (targets.length === 0) return;
     targets.forEach(t => {
-      t.dueDate = todayStr;
+      t.dueDate = destDate;
     });
     persistTasks();
     render();
-    showToast(`📅 期限超過の ${targets.length} 件を今日（${U.formatShortDateJP(todayStr)}）へ移動しました`);
+    const tomorrowStr = U.addDaysStr(todayStr, 1);
+    const label =
+      destDate === todayStr
+        ? `今日（${U.formatShortDateJP(destDate)}）`
+        : destDate === tomorrowStr
+          ? `明日（${U.formatShortDateJP(destDate)}）`
+          : U.formatShortDateJP(destDate);
+    showToast(`📅 期限超過の ${targets.length} 件を ${label} へ移動しました`);
+    focusActiveView();
+  }
+
+  function rescheduleDatePendingTo(fromDateStr, targetDateStr) {
+    if (!fromDateStr || !targetDateStr || fromDateStr === targetDateStr) return;
+    const targets = tasks.filter(
+      t => !isArchived(t) && !t.isCompleted && t.dueDate === fromDateStr && matchesCommonFilters(t)
+    );
+    if (targets.length === 0) return;
+    targets.forEach(t => {
+      t.dueDate = targetDateStr;
+    });
+    persistTasks();
+    render();
+    const todayStr = U.formatDate(new Date());
+    const tomorrowStr = U.addDaysStr(todayStr, 1);
+    const label =
+      targetDateStr === todayStr
+        ? `今日（${U.formatShortDateJP(targetDateStr)}）`
+        : targetDateStr === tomorrowStr
+          ? `明日（${U.formatShortDateJP(targetDateStr)}）`
+          : U.formatShortDateJP(targetDateStr);
+    showToast(`📅 ${U.formatShortDateJP(fromDateStr)} の未完了 ${targets.length} 件を ${label} へ移動しました`);
     focusActiveView();
   }
 
@@ -1754,7 +1902,7 @@
     } else if (defaultDueDate) {
       el.inputDueDate.value = defaultDueDate;
     } else if (currentView === "today") {
-      el.inputDueDate.value = U.formatDate(new Date());
+      el.inputDueDate.value = getDailyTargetDateStr();
     } else {
       el.inputDueDate.value = "";
     }
@@ -2054,8 +2202,8 @@
       if (el.filterStatus.value === "archived") return;
       groupList = getFilteredTasks();
     } else if (currentView === "today") {
-      const { overdue, todayPending, undated } = getTodayBuckets();
-      const candidates = [overdue, todayPending];
+      const { overdue, dayPending, undated } = getTodayBuckets();
+      const candidates = [overdue, dayPending];
       if (todayShowUndated) candidates.push(undated);
       groupList = candidates.find(list => list.some(t => t.id === selectedTaskId)) || null;
     } else if (currentView === "week") {
@@ -2302,17 +2450,39 @@
       }
     });
 
-    // 今日ビューイベント委譲
+    // 日次ビューイベント委譲
     el.todayWrap.addEventListener("click", (e) => {
       const actionBtn = e.target.closest("[data-action]");
       if (actionBtn) {
         const action = actionBtn.dataset.action;
+        if (action === "day-prev") {
+          dayOffset--;
+          render();
+          focusActiveView();
+          return;
+        }
+        if (action === "day-today") {
+          dayOffset = 0;
+          render();
+          focusActiveView();
+          return;
+        }
+        if (action === "day-next") {
+          dayOffset++;
+          render();
+          focusActiveView();
+          return;
+        }
         if (action === "add-for-date") {
-          openModal(null, actionBtn.dataset.date || U.formatDate(new Date()));
+          openModal(null, actionBtn.dataset.date || getDailyTargetDateStr());
           return;
         }
         if (action === "reschedule-all-overdue") {
-          rescheduleAllOverdueToToday();
+          rescheduleAllOverdueToDate(actionBtn.dataset.targetDate || U.formatDate(new Date()));
+          return;
+        }
+        if (action === "reschedule-day-pending") {
+          rescheduleDatePendingTo(actionBtn.dataset.fromDate, actionBtn.dataset.targetDate);
           return;
         }
       }
@@ -2325,6 +2495,7 @@
       if (actionBtn) {
         const action = actionBtn.dataset.action;
         if (action === "toggle") toggleTask(id);
+        else if (action === "move-date") rescheduleTask(id, actionBtn.dataset.date || U.formatDate(new Date()));
         else if (action === "move-today") rescheduleTask(id, U.formatDate(new Date()));
         else if (action === "archive") archiveTask(id);
         else if (action === "edit") {
@@ -2431,8 +2602,8 @@
       resetDragState();
 
       if (!sourceId) return;
-      const { todayStr, overdue, todayPending, undated } = getTodayBuckets();
-      const groupMap = { overdue, today: todayPending, undated };
+      const { targetDateStr, overdue, dayPending, undated } = getTodayBuckets();
+      const groupMap = { overdue, today: dayPending, undated };
       const canMoveToToday = sourceGroup === "overdue" || sourceGroup === "undated";
 
       if (targetCard && targetCard.dataset.id !== sourceId) {
@@ -2454,22 +2625,22 @@
           e.preventDefault();
           const task = tasks.find(t => t.id === sourceId);
           if (!task) return;
-          task.dueDate = todayStr;
-          const result = reorderTaskRelative(sourceId, targetCard.dataset.id, pos, todayPending);
+          task.dueDate = targetDateStr;
+          const result = reorderTaskRelative(sourceId, targetCard.dataset.id, pos, dayPending);
           if (!result.moved) {
             selectedTaskId = task.id;
             persistTasks();
             render();
             focusActiveView();
           }
-          showToast(`📅 「${task.title}」の期限を今日（${U.formatShortDateJP(todayStr)}）へ移動しました`);
+          showToast(`📅 「${task.title}」の期限を ${U.formatShortDateJP(targetDateStr)} へ移動しました`);
           return;
         }
       }
 
       if (todaySection && canMoveToToday) {
         e.preventDefault();
-        rescheduleTask(sourceId, todayStr);
+        rescheduleTask(sourceId, targetDateStr);
       }
     });
 
@@ -2501,7 +2672,7 @@
           return;
         }
         if (action === "reschedule-all-overdue") {
-          rescheduleAllOverdueToToday();
+          rescheduleAllOverdueToDate(actionBtn.dataset.targetDate || U.formatDate(new Date()));
           return;
         }
       }
@@ -2823,6 +2994,16 @@
         } else if (e.key === "ArrowUp") {
           e.preventDefault();
           moveSelection(-1);
+        } else if (currentView === "today" && e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          dayOffset--;
+          render();
+          focusActiveView();
+        } else if (currentView === "today" && e.key === "ArrowRight" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          dayOffset++;
+          render();
+          focusActiveView();
         } else if (currentView === "week" && e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           weekOffset--;
