@@ -1764,8 +1764,8 @@ button:disabled {
    ================================ */
 @media (max-width: 640px) {
   header {
-    padding: 44px 12px 12px;
-    padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 44px);
+    padding: 76px 12px 12px;
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 28px), 76px);
     gap: 8px;
   }
 
@@ -1900,6 +1900,6 @@ button:disabled {
 
 @media (display-mode: standalone) and (max-width: 640px) {
   header {
-    padding-top: max(calc(env(safe-area-inset-top, 0px) + 20px), 60px);
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 32px), 84px);
   }
 }
