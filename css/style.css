@@ -1764,8 +1764,14 @@ button:disabled {
    ================================ */
 @media (max-width: 640px) {
   header {
-    padding: 10px 12px;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px 10px;
     gap: 8px;
+  }
+
+  @supports (padding-top: max(0px)) {
+    header {
+      padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 10px);
+    }
   }
 
   .brand {
@@ -1893,6 +1899,12 @@ button:disabled {
   .toast-container {
     left: 12px;
     right: 12px;
-    bottom: 16px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  }
+}
+
+@media (display-mode: standalone) and (max-width: 640px) {
+  header {
+    padding-top: calc(max(env(safe-area-inset-top, 0px), 48px) + 12px);
   }
 }
