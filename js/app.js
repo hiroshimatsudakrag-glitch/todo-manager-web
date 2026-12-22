@@ -38,6 +38,7 @@
     btnReconnect: document.getElementById("btnReconnect"),
     btnOpenFile: document.getElementById("btnOpenFile"),
     btnCreateFile: document.getElementById("btnCreateFile"),
+    btnCloudSync: document.getElementById("btnCloudSync"),
     btnReloadFile: document.getElementById("btnReloadFile"),
     btnDisconnectFile: document.getElementById("btnDisconnectFile"),
     viewTabs: document.querySelectorAll(".view-tab"),
@@ -107,6 +108,17 @@
     btnConflictReload: document.getElementById("btnConflictReload"),
     btnConflictBackup: document.getElementById("btnConflictBackup"),
     btnConflictOverwrite: document.getElementById("btnConflictOverwrite"),
+    // クラウド同期設定モーダル
+    cloudModalBackdrop: document.getElementById("cloudModalBackdrop"),
+    cloudSyncForm: document.getElementById("cloudSyncForm"),
+    inputCloudUrl: document.getElementById("inputCloudUrl"),
+    inputCloudToken: document.getElementById("inputCloudToken"),
+    btnToggleCloudToken: document.getElementById("btnToggleCloudToken"),
+    cloudErrorMsg: document.getElementById("cloudErrorMsg"),
+    btnCloudClose: document.getElementById("btnCloudClose"),
+    btnCloudCancel: document.getElementById("btnCloudCancel"),
+    btnCloudConnect: document.getElementById("btnCloudConnect"),
+    btnCloudDisconnectModal: document.getElementById("btnCloudDisconnectModal"),
     importFileInput: document.getElementById("importFileInput"),
     toastContainer: document.getElementById("toastContainer"),
   };
@@ -218,6 +230,15 @@
       tasks = fsResult.tasks;
       refreshCategoryOptions();
       render();
+    } else if (fsResult.status !== "pending") {
+      const cloudResult = await S.checkSavedCloudSync();
+      if (cloudResult.status === "connected" && Array.isArray(cloudResult.tasks)) {
+        tasks = cloudResult.tasks;
+        refreshCategoryOptions();
+        render();
+      } else if (cloudResult.status === "offline") {
+        showToast("ℹ️ オフラインのためブラウザ内のキャッシュを表示中（復帰後に自動同期します）");
+      }
     }
     updateSyncUI();
     startExternalUpdateWatcher();
@@ -412,10 +433,67 @@
   }
 
   async function handleDisconnectFile() {
+    const wasCloud = S.getSyncState().syncMode === "cloud";
     await S.disconnectFile();
     closeConflictModal();
+    closeCloudModal();
     updateSyncUI();
-    showToast("🔌 ファイル連携を解除しました（今後はブラウザ内にのみ保存されます）");
+    showToast(
+      wasCloud
+        ? "🔌 クラウド同期を解除しました（今後はブラウザ内にのみ保存されます）"
+        : "🔌 ファイル連携を解除しました（今後はブラウザ内にのみ保存されます）"
+    );
+  }
+
+  function openCloudModal() {
+    const saved = S.loadSavedCloudConfig();
+    el.inputCloudUrl.value = saved ? saved.url : "";
+    el.inputCloudToken.value = saved ? saved.token : "";
+    el.inputCloudToken.type = "password";
+    el.btnToggleCloudToken.textContent = "表示";
+    el.cloudErrorMsg.style.display = "none";
+    el.cloudErrorMsg.textContent = "";
+    el.btnCloudConnect.disabled = false;
+    el.btnCloudConnect.textContent = "🔗 接続して同期開始";
+    el.btnCloudDisconnectModal.style.display = S.getSyncState().syncMode === "cloud" ? "inline-flex" : "none";
+    el.cloudModalBackdrop.classList.add("open");
+    setTimeout(() => {
+      if (!el.inputCloudUrl.value) el.inputCloudUrl.focus();
+      else el.inputCloudToken.focus();
+    }, 30);
+  }
+
+  function closeCloudModal() {
+    if (!el.cloudModalBackdrop.classList.contains("open")) return;
+    el.cloudModalBackdrop.classList.remove("open");
+    focusActiveView();
+  }
+
+  async function handleCloudConnectSubmit(e) {
+    if (e) e.preventDefault();
+    const url = el.inputCloudUrl.value.trim();
+    const token = el.inputCloudToken.value.trim();
+    el.cloudErrorMsg.style.display = "none";
+    el.cloudErrorMsg.textContent = "";
+    el.btnCloudConnect.disabled = true;
+    el.btnCloudConnect.textContent = "⏳ 接続確認中...";
+
+    try {
+      const result = await S.connectCloudSync(url, token);
+      tasks = result.tasks;
+      lastUndoAction = null;
+      refreshCategoryOptions();
+      render();
+      updateSyncUI();
+      closeCloudModal();
+      showToast(`☁️ Googleドライブの「${result.handle.name}」と同期開始（${tasks.length} 件）`);
+    } catch (err) {
+      el.cloudErrorMsg.textContent = "⚠️ " + (err && err.message ? err.message : "接続に失敗しました");
+      el.cloudErrorMsg.style.display = "block";
+    } finally {
+      el.btnCloudConnect.disabled = false;
+      el.btnCloudConnect.textContent = "🔗 接続して同期開始";
+    }
   }
 
   function formatDiskModifiedTime(ms) {
@@ -431,7 +509,11 @@
     const conflictInfo = info || syncState.lastConflictInfo || {};
     const fileName =
       conflictInfo.fileName ||
-      (syncState.fileHandle ? syncState.fileHandle.name : "todo_data.json");
+      (syncState.fileHandle
+        ? syncState.fileHandle.name
+        : syncState.cloudConfig
+          ? syncState.cloudConfig.fileName
+          : "todo_data.json");
     el.conflictFileName.textContent = fileName;
     const formattedTime = formatDiskModifiedTime(conflictInfo.diskLastModified);
     el.conflictDiskTime.textContent = formattedTime
@@ -492,13 +574,14 @@
     if (el.modalBackdrop.classList.contains("open")) return false;
     if (el.cleanupModalBackdrop.classList.contains("open")) return false;
     if (el.conflictModalBackdrop.classList.contains("open")) return false;
+    if (el.cloudModalBackdrop.classList.contains("open")) return false;
     return true;
   }
 
   async function checkAndApplyExternalUpdate(force = false) {
     if (isCheckingExternalUpdate) return;
     const syncState = S.getSyncState();
-    if (!syncState.fileHandle || syncState.hasConflict || syncState.isWritingFile) return;
+    if (syncState.syncMode === "none" || syncState.hasConflict || syncState.isWritingFile) return;
     if (!canAutoReloadExternalUpdate()) return;
 
     const now = Date.now();
@@ -529,29 +612,48 @@
   }
 
   function updateSyncUI() {
-    const { hasFSAPI, fileHandle, pendingHandle, lastSavedTime, hasConflict } = S.getSyncState();
-    el.syncBar.classList.remove("is-connected", "is-pending", "is-conflict");
+    const { hasFSAPI, syncMode, fileHandle, pendingHandle, cloudConfig, lastSavedTime, hasConflict } = S.getSyncState();
+    el.syncBar.classList.remove("is-connected", "is-cloud", "is-pending", "is-conflict");
+    el.btnCloudSync.classList.remove("btn-cloud-primary");
     el.btnResolveConflict.style.display = "none";
     el.btnReconnect.style.display = "none";
     el.btnReloadFile.style.display = "none";
     el.btnDisconnectFile.style.display = "none";
     el.btnOpenFile.style.display = "inline-flex";
     el.btnCreateFile.style.display = "inline-flex";
+    el.btnCloudSync.style.display = "inline-flex";
 
-    if (fileHandle && hasConflict) {
+    const activeName = fileHandle
+      ? fileHandle.name
+      : cloudConfig
+        ? cloudConfig.fileName || "todo_data.json"
+        : "todo_data.json";
+
+    if (syncMode !== "none" && hasConflict) {
       el.syncBar.classList.add("is-conflict");
-      el.syncStatusText.textContent = `同期競合: 「${fileHandle.name}」が他端末で更新されたため自動保存を一時停止中`;
+      el.syncStatusText.textContent = `同期競合: 「${activeName}」が他端末で更新されたため自動保存を一時停止中`;
       el.btnResolveConflict.style.display = "inline-flex";
       el.btnReloadFile.style.display = "inline-flex";
       el.btnDisconnectFile.style.display = "inline-flex";
       el.btnOpenFile.style.display = "none";
       el.btnCreateFile.style.display = "none";
-    } else if (fileHandle) {
+      el.btnCloudSync.style.display = "none";
+    } else if (syncMode === "cloud" && cloudConfig) {
+      el.syncBar.classList.add("is-cloud");
+      const timeInfo = lastSavedTime ? `（最終同期: ${lastSavedTime}）` : "";
+      el.syncStatusText.textContent = `☁️ Googleドライブ自動同期中: 「${activeName}」 ${timeInfo}`;
+      el.btnCloudSync.textContent = "⚙ クラウド設定";
+      el.btnOpenFile.style.display = "none";
+      el.btnCreateFile.style.display = "none";
+      el.btnReloadFile.style.display = "inline-flex";
+      el.btnDisconnectFile.style.display = "inline-flex";
+    } else if (syncMode === "file" && fileHandle) {
       el.syncBar.classList.add("is-connected");
       const timeInfo = lastSavedTime ? `（最終同期: ${lastSavedTime}）` : "";
       el.syncStatusText.textContent = `自動同期中: 「${fileHandle.name}」 に直接保存されます ${timeInfo}`;
       el.btnOpenFile.textContent = "📂 別ファイルへ変更";
       el.btnCreateFile.style.display = "none";
+      el.btnCloudSync.style.display = "none";
       el.btnReloadFile.style.display = "inline-flex";
       el.btnDisconnectFile.style.display = "inline-flex";
     } else if (pendingHandle) {
@@ -560,15 +662,19 @@
       el.btnReconnect.textContent = `⚡ 「${pendingHandle.name}」と再接続`;
       el.btnReconnect.style.display = "inline-flex";
       el.btnOpenFile.textContent = "📂 別ファイルを開く";
+      el.btnCloudSync.textContent = "☁️ クラウド同期";
     } else {
       if (!hasFSAPI) {
-        el.syncStatusText.textContent = "保存先: ブラウザ内部（※お使いの環境では直接同期に非対応のため右下のバックアップボタンをご活用ください）";
-        el.btnOpenFile.textContent = "📂 ファイル読込";
-        el.btnCreateFile.textContent = "💾 ファイルへ保存";
+        el.syncStatusText.textContent = "保存先: ブラウザ内部（iPhone等でGoogleドライブと自動同期するには「☁️ クラウド同期」を設定してください）";
+        el.btnCloudSync.textContent = "☁️ クラウド同期を設定";
+        el.btnCloudSync.classList.add("btn-cloud-primary");
+        el.btnOpenFile.style.display = "none";
+        el.btnCreateFile.style.display = "none";
       } else {
-        el.syncStatusText.textContent = "保存先: ブラウザ内部（PCのフォルダへ直接自動保存するにはファイルを作成または開いてください）";
+        el.syncStatusText.textContent = "保存先: ブラウザ内部（PCのファイル直接同期、または iPhone対応のクラウド同期を選択できます）";
         el.btnOpenFile.textContent = "📂 データファイルを開く (自動同期)";
         el.btnCreateFile.textContent = "🆕 新規データファイル作成";
+        el.btnCloudSync.textContent = "☁️ クラウド同期 (iPhone対応)";
       }
     }
   }
@@ -2315,9 +2421,24 @@
     el.btnResolveConflict.addEventListener("click", () => openConflictModal());
     el.btnOpenFile.addEventListener("click", handleConnectOpenFile);
     el.btnCreateFile.addEventListener("click", handleConnectCreateFile);
+    el.btnCloudSync.addEventListener("click", openCloudModal);
     el.btnReconnect.addEventListener("click", handleReconnectLastFile);
     el.btnReloadFile.addEventListener("click", handleReloadFile);
     el.btnDisconnectFile.addEventListener("click", handleDisconnectFile);
+
+    // クラウド同期設定モーダル
+    el.btnCloudClose.addEventListener("click", closeCloudModal);
+    el.btnCloudCancel.addEventListener("click", closeCloudModal);
+    el.cloudModalBackdrop.addEventListener("click", (e) => {
+      if (e.target === el.cloudModalBackdrop) closeCloudModal();
+    });
+    el.cloudSyncForm.addEventListener("submit", handleCloudConnectSubmit);
+    el.btnCloudDisconnectModal.addEventListener("click", handleDisconnectFile);
+    el.btnToggleCloudToken.addEventListener("click", () => {
+      const showing = el.inputCloudToken.type === "text";
+      el.inputCloudToken.type = showing ? "password" : "text";
+      el.btnToggleCloudToken.textContent = showing ? "表示" : "隠す";
+    });
 
     // 競合解決モーダル
     el.btnConflictClose.addEventListener("click", closeConflictModal);
@@ -2881,8 +3002,17 @@
       const isTaskModalOpen = el.modalBackdrop.classList.contains("open");
       const isCleanupModalOpen = el.cleanupModalBackdrop.classList.contains("open");
       const isConflictModalOpen = el.conflictModalBackdrop.classList.contains("open");
+      const isCloudModalOpen = el.cloudModalBackdrop.classList.contains("open");
       const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
       const isTyping = ["input", "textarea", "select"].includes(activeTag);
+
+      if (isCloudModalOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          closeCloudModal();
+        }
+        return;
+      }
 
       if (isConflictModalOpen) {
         if (e.key === "Escape") {

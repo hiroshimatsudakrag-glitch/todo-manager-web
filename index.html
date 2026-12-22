@@ -3,6 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TODO" />
+  <meta name="theme-color" content="#1e293b" />
   <title>TODOマネージャー（ルーチン・所要時間対応）</title>
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
   <link rel="icon" type="image/x-icon" href="assets/icon.ico" />
@@ -36,8 +40,9 @@
         <button type="button" class="btn-sm btn-reconnect" id="btnReconnect" style="display: none;">⚡ 前回のファイルと再接続</button>
         <button type="button" class="btn-sm btn-sync-active" id="btnOpenFile" title="既存のJSONデータファイルを選んで同期開始">📂 データファイルを開く (自動同期)</button>
         <button type="button" class="btn-sm" id="btnCreateFile" title="新しいJSONデータファイルをPCに作成して同期開始">🆕 新規データファイル作成</button>
-        <button type="button" class="btn-sm" id="btnReloadFile" style="display: none;" title="ディスク上のファイルから最新状態を再読込">🔄 ファイル再読込</button>
-        <button type="button" class="btn-sm" id="btnDisconnectFile" style="display: none;" title="ファイル連携を解除しブラウザ保存のみに戻す">🔌 連携解除</button>
+        <button type="button" class="btn-sm btn-cloud" id="btnCloudSync" title="Googleドライブとクラウド同期（iPhone・スマホ対応）">☁️ クラウド同期 (iPhone対応)</button>
+        <button type="button" class="btn-sm" id="btnReloadFile" style="display: none;" title="最新データを再読込">🔄 再読込</button>
+        <button type="button" class="btn-sm" id="btnDisconnectFile" style="display: none;" title="同期連携を解除しブラウザ保存のみに戻す">🔌 連携解除</button>
       </div>
     </section>
 
@@ -387,6 +392,40 @@
       <div class="modal-footer">
         <button type="button" id="btnConflictCancel">あとで解決する <span class="kbd-hint">Esc</span></button>
       </div>
+    </div>
+  </div>
+
+  <!-- クラウド同期設定モーダル（Google Apps Script 経由 Googleドライブ連携） -->
+  <div class="modal-backdrop" id="cloudModalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="cloudModalTitle">
+      <div class="modal-header">
+        <h2 id="cloudModalTitle">☁️ クラウド同期設定（Googleドライブ / iPhone対応）</h2>
+        <button type="button" class="btn-sm" id="btnCloudClose">✕</button>
+      </div>
+      <form id="cloudSyncForm">
+        <div class="modal-body">
+          <p class="cloud-desc">
+            Google Apps Script（GAS）をデプロイして発行したウェブアプリURLと、自分で決めた合言葉（APIトークン）を入力すると、iPhoneやPCから同じ <strong>todo_data.json</strong> を自動同期できます。
+          </p>
+          <div class="form-field">
+            <label for="inputCloudUrl">GAS ウェブアプリ URL *</label>
+            <input type="url" id="inputCloudUrl" required placeholder="script.google.com/macros/s/xxxxx/exec" autocomplete="off" />
+          </div>
+          <div class="form-field">
+            <label for="inputCloudToken">合言葉（APIトークン） *</label>
+            <div class="cloud-token-row">
+              <input type="password" id="inputCloudToken" required placeholder="gas/Code.gs に設定した API_TOKEN" autocomplete="off" />
+              <button type="button" class="btn-sm" id="btnToggleCloudToken">表示</button>
+            </div>
+          </div>
+          <div class="cloud-error" id="cloudErrorMsg" style="display: none;"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-danger-outline" id="btnCloudDisconnectModal" style="display: none; margin-right: auto;">🔌 連携を解除</button>
+          <button type="button" id="btnCloudCancel">キャンセル <span class="kbd-hint">Esc</span></button>
+          <button type="submit" class="btn-primary" id="btnCloudConnect">🔗 接続して同期開始</button>
+        </div>
+      </form>
     </div>
   </div>
 

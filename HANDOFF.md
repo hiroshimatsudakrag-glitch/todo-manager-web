@@ -29,7 +29,8 @@
 | `assets/icon.ico`, `assets/icon.svg` | ブラウザタブのファビコンおよび Windows デスクトップショートカット用アイコン |
 | `css/style.css` | CSS変数（`:root`）によるテーマ定義、レスポンシブレイアウト、テーブル・バッジ・モーダル・同期バーのスタイル |
 | `js/utils.js` | `window.TodoUtils` を公開。DOM非依存の純粋関数群（ID生成、日付計算、ルーチン次回期限算出、時間フォーマット、XSS対策の `escapeHtml`） |
-| `js/storage.js` | `window.TodoStorage` を公開。`localStorage` 読み書き、IndexedDB（`TodoManagerFSDB`）でのファイルハンドル永続化、File System Access API による非同期直列書き込みキュー（`writeQueue`） |
+| `js/storage.js` | `window.TodoStorage` を公開。`localStorage` 読み書き、IndexedDB（`TodoManagerFSDB`）でのファイルハンドル永続化、File System Access API による非同期直列書き込みキュー（`writeQueue`）、および Google Apps Script（GAS）経由のクラウド同期（iPhone対応） |
+| `gas/Code.gs` | Google Apps Script にデプロイして Google ドライブ上の `todo_data.json` を読み書き・競合チェックするための同期エンドポイント |
 | `js/app.js` | 状態管理（`tasks`, `selectedTaskId`, `editingTaskId`）、フィルタ・ソート、DOMレンダリング、タスクCRUD、ルーチン次回生成、モーダル制御、キーボードショートカット |
 | `todo_data.json` | ユーザーの実データ（※ `.gitignore` で除外設定済み。Gitにコミットしないこと） |
 | `sample_data.json` | 開発・テスト用のダミーデータ |
@@ -96,7 +97,12 @@
    - 接続した `FileSystemFileHandle` は IndexedDB（`TodoManagerFSDB`）に保存されます。
    - ページ再読み込み時に `queryPermission({ mode: "readwrite" })` を確認し、権限が `prompt` なら画面上部にオレンジ色の「再接続」ボタンを表示します。
    - **注意**: HTMLファイルの保存フォルダを移動するとブラウザ側のオリジン／パスが変わるため、移動後の初回起動時のみ「📂 データファイルを開く (自動同期)」から `todo_data.json` を選び直す必要があります。
-4. **フォールバック**
+4. **クラウド同期（Google Apps Script 経由・iPhone/スマホ対応）**
+   - iOS Safari など File System Access API 非対応環境向けに、`gas/Code.gs` を Google Apps Script のウェブアプリとしてデプロイし、同じ Google ドライブ上の `todo_data.json` を `fetch` で読み書きできます。
+   - CORS プリフライト（`OPTIONS`）を避けるため、読み込み・メタデータ確認は `GET`、書き込みは `Content-Type: text/plain;charset=utf-8` の `POST` を使用しています。
+   - GAS 側でも `LockService` と `lastModified` 比較による競合チェックを行い、競合時は PC ローカル同期と同じ `#conflictModalBackdrop` で解決できます。
+   - 接続情報（`url`, `token`, `fileName`）は端末の `localStorage`（`todo_manager_browser_v1_cloud_config`）にのみ保存され、`todo_data.json` には保存されません。
+5. **フォールバック**
    - File System Access API 非対応ブラウザやセキュリティポリシーで制限された環境では、自動的に手動エクスポート／インポート（ダウンロード保存・`<input type="file">` 読込）へフォールバックします。
 
 ---

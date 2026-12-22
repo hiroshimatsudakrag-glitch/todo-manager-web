@@ -754,6 +754,11 @@ tbody tr.just-arrived,
   border-color: #a3cfbb;
 }
 
+.sync-bar.is-cloud {
+  background: #eef6ff;
+  border-color: #9ec5fe;
+}
+
 .sync-bar.is-pending {
   background: #fff9e6;
   border-color: #ffe08a;
@@ -790,6 +795,11 @@ tbody tr.just-arrived,
   box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.2);
 }
 
+.sync-bar.is-cloud .sync-dot {
+  background: #0d6efd;
+  box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.22);
+}
+
 .sync-bar.is-pending .sync-dot {
   background: #fd7e14;
   box-shadow: 0 0 0 3px rgba(253, 126, 20, 0.2);
@@ -809,6 +819,54 @@ tbody tr.just-arrived,
 .btn-sync-active:hover {
   background: #157347;
   border-color: #146c43;
+}
+
+.btn-cloud {
+  background: #eff6ff;
+  border-color: #9ec5fe;
+  color: #0a58ca;
+}
+
+.btn-cloud:hover {
+  background: #dbeafe;
+  border-color: #6ea8fe;
+}
+
+.btn-cloud-primary {
+  background: #0d6efd;
+  border-color: #0d6efd;
+  color: #ffffff;
+}
+
+.btn-cloud-primary:hover {
+  background: #0b5ed7;
+  border-color: #0a58ca;
+}
+
+.cloud-desc {
+  font-size: 0.84rem;
+  color: #495057;
+  line-height: 1.55;
+}
+
+.cloud-token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cloud-token-row input {
+  flex: 1;
+}
+
+.cloud-error {
+  background: #fff5f5;
+  border: 1px solid #f5c2c7;
+  color: #b02a37;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  line-height: 1.45;
 }
 
 .btn-reconnect {
@@ -1698,5 +1756,130 @@ button:disabled {
 @media (max-width: 480px) {
   .week-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ================================
+   スマホ / iPhone 向けレスポンシブ最適化
+   ================================ */
+@media (max-width: 640px) {
+  header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .brand {
+    font-size: 1rem;
+  }
+
+  .brand-badge {
+    display: none;
+  }
+
+  main {
+    padding: 10px 10px 16px;
+    gap: 10px;
+  }
+
+  .sync-bar {
+    padding: 10px 12px;
+    font-size: 0.8rem;
+  }
+
+  .panel {
+    padding: 10px 12px;
+  }
+
+  .kbd-hint,
+  .view-context-hint {
+    display: none !important;
+  }
+
+  .view-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .view-tab {
+    justify-content: center;
+    padding: 8px 6px;
+    font-size: 0.8rem;
+  }
+
+  .filter-row {
+    gap: 8px;
+  }
+
+  .filter-group {
+    flex: 1 1 45%;
+    min-width: 120px;
+  }
+
+  .filter-group input,
+  .filter-group select {
+    width: 100% !important;
+  }
+
+  /* iOS Safari で入力欄フォーカス時に自動ズームされるのを防止 */
+  input[type="text"],
+  input[type="url"],
+  input[type="password"],
+  input[type="date"],
+  input[type="number"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .action-row {
+    gap: 8px;
+  }
+
+  .today-hero {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .today-nav {
+    gap: 6px;
+  }
+
+  .today-date-heading {
+    width: 100%;
+    margin-left: 0;
+    font-size: 1.02rem;
+  }
+
+  .today-task-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .today-card-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    padding-left: 28px;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  footer {
+    padding: 8px 12px;
+  }
+
+  footer span:last-child {
+    display: none;
+  }
+
+  .toast-container {
+    left: 12px;
+    right: 12px;
+    bottom: 16px;
   }
 }
