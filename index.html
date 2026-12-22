@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="TODO" />
   <meta name="theme-color" content="#1e293b" />
   <title>TODOマネージャー（ルーチン・所要時間対応）</title>
@@ -51,13 +51,13 @@
       <div class="view-tabs-row" role="tablist" aria-label="表示ビュー切替">
         <div class="view-tabs">
           <button type="button" class="view-tab active" role="tab" aria-selected="true" data-view="list">
-            📋 一覧ビュー <span class="kbd-hint">1</span>
+            📋 一覧<span class="tab-label-long">ビュー</span> <span class="kbd-hint">1</span>
           </button>
           <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="today">
-            ☀ 日次ビュー <span class="view-tab-badge" id="todayTabBadge" style="display: none;">0</span> <span class="kbd-hint">2</span>
+            ☀ 日次<span class="tab-label-long">ビュー</span> <span class="view-tab-badge" id="todayTabBadge" style="display: none;">0</span> <span class="kbd-hint">2</span>
           </button>
           <button type="button" class="view-tab" role="tab" aria-selected="false" data-view="week">
-            📅 週次カレンダー <span class="kbd-hint">3</span>
+            📅 週次<span class="tab-label-long">カレンダー</span> <span class="kbd-hint">3</span>
           </button>
         </div>
         <span class="view-context-hint" id="viewContextHint"></span>
@@ -116,18 +116,18 @@
           <button type="button" class="btn-primary" id="btnAdd">
             ＋ 新規タスク追加 <span class="kbd-hint">Alt+N / N</span>
           </button>
-          <button type="button" id="btnToggle">
+          <button type="button" class="mobile-hide" id="btnToggle">
             ✓ 完了切替 <span class="kbd-hint">Space</span>
           </button>
-          <button type="button" id="btnEdit">
+          <button type="button" class="mobile-hide" id="btnEdit">
             ✏ 編集 <span class="kbd-hint">Enter / E</span>
           </button>
-          <button type="button" class="btn-danger-outline" id="btnDelete">
+          <button type="button" class="btn-danger-outline mobile-hide" id="btnDelete">
             🗑 削除 <span class="kbd-hint">Delete</span>
           </button>
         </div>
 
-        <div class="btn-group">
+        <div class="btn-group mobile-hide">
           <button type="button" class="btn-sm btn-archive-tool" id="btnCleanup" title="完了済みタスクのアーカイブや一括削除を行う">
             🧹 完了整理 <span class="btn-badge" id="cleanupBadge" style="display: none;">0</span>
           </button>

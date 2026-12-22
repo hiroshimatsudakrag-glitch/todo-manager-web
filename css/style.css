@@ -1791,7 +1791,9 @@ button:disabled {
   }
 
   .kbd-hint,
-  .view-context-hint {
+  .view-context-hint,
+  .tab-label-long,
+  .mobile-hide {
     display: none !important;
   }
 
@@ -1804,7 +1806,8 @@ button:disabled {
   .view-tab {
     justify-content: center;
     padding: 8px 6px;
-    font-size: 0.8rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
   }
 
   .filter-row {
@@ -1834,6 +1837,16 @@ button:disabled {
 
   .action-row {
     gap: 8px;
+  }
+
+  .action-row .btn-group {
+    width: 100%;
+  }
+
+  #btnAdd {
+    width: 100%;
+    justify-content: center;
+    padding: 9px 14px;
   }
 
   .today-hero {
