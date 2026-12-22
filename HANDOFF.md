@@ -26,7 +26,7 @@
 | パス | 責務 |
 | :--- | :--- |
 | `index.html` | アプリの画面構造（ヘッダー・ファイル同期バー・フィルタ＆操作パネル・タスクテーブル・フッター・追加/編集モーダル・トースト領域） |
-| `assets/icon.ico`, `assets/icon.svg` | ブラウザタブのファビコンおよび Windows デスクトップショートカット用アイコン |
+| `assets/icon.ico`, `assets/icon.svg`, `assets/apple-touch-icon.png` | ブラウザタブのファビコン、Windows デスクトップショートカット、iPhone ホーム画面用アイコン |
 | `css/style.css` | CSS変数（`:root`）によるテーマ定義、レスポンシブレイアウト、テーブル・バッジ・モーダル・同期バーのスタイル |
 | `js/utils.js` | `window.TodoUtils` を公開。DOM非依存の純粋関数群（ID生成、日付計算、ルーチン次回期限算出、時間フォーマット、XSS対策の `escapeHtml`） |
 | `js/storage.js` | `window.TodoStorage` を公開。`localStorage` 読み書き、IndexedDB（`TodoManagerFSDB`）でのファイルハンドル永続化、File System Access API による非同期直列書き込みキュー（`writeQueue`）、および Google Apps Script（GAS）経由のクラウド同期（iPhone対応） |

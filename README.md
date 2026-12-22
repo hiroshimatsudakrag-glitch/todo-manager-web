@@ -83,8 +83,9 @@ iPhone の Safari は PC 向けのローカルファイル直接保存機能に�
 todo-manager-web/
 ├── index.html        # エントリーポイント（ダブルクリック起動）
 ├── assets/
-│   ├── icon.ico      # Windowsデスクトップショートカット・ファビコン用アイコン
-│   └── icon.svg      # ブラウザタブ用ベクターファビコン
+│   ├── icon.ico               # Windowsデスクトップショートカット・ファビコン用アイコン
+│   ├── icon.svg               # ブラウザタブ用ベクターファビコン
+│   └── apple-touch-icon.png   # iPhoneホーム画面用アイコン（180x180）
 ├── css/
 │   └── style.css     # スタイル定義
 ├── js/
