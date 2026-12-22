@@ -1764,16 +1764,51 @@ button:disabled {
    ================================ */
 @media (max-width: 640px) {
   header {
-    padding: 12px 12px 10px;
+    background-color: var(--bg-body);
+    color: var(--text-main);
+    box-shadow: none;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 10px 12px;
     gap: 8px;
   }
 
   .brand {
-    font-size: 1rem;
+    font-size: 0.98rem;
+    color: #1e2430;
   }
 
   .brand-badge {
     display: none;
+  }
+
+  header .stats-area {
+    color: #495057;
+    gap: 8px;
+  }
+
+  header .progress-track {
+    background: #dee2e6;
+  }
+
+  header .stat-pill {
+    background: #e9ecef;
+    color: #343a40;
+  }
+
+  header .stat-pill.time {
+    background: #edf2ff;
+    color: #364fc7;
+  }
+
+  header .stat-pill.overdue {
+    background: #ffe3e6;
+    color: #c92a2a;
+  }
+
+  header .stat-pill.archived {
+    background: #ffffff;
+    color: #495057;
+    border: 1px solid #dee2e6;
   }
 
   main {
@@ -1899,6 +1934,6 @@ button:disabled {
 
 @media (display-mode: standalone) and (max-width: 640px) {
   header {
-    padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 52px);
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 8px), 16px);
   }
 }
