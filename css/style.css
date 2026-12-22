@@ -1764,14 +1764,9 @@ button:disabled {
    ================================ */
 @media (max-width: 640px) {
   header {
-    padding: calc(env(safe-area-inset-top, 0px) + 12px) 12px 10px;
+    padding: 44px 12px 12px;
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 44px);
     gap: 8px;
-  }
-
-  @supports (padding-top: max(0px)) {
-    header {
-      padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 10px);
-    }
   }
 
   .brand {
@@ -1905,6 +1900,6 @@ button:disabled {
 
 @media (display-mode: standalone) and (max-width: 640px) {
   header {
-    padding-top: calc(max(env(safe-area-inset-top, 0px), 48px) + 12px);
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 20px), 60px);
   }
 }
