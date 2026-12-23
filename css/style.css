@@ -1764,11 +1764,24 @@ button:disabled {
    ================================ */
 @media (max-width: 640px) {
   html {
-    background-color: #e8f1ff;
+    background-color: #eff6ff;
+  }
+
+  /* 画面最上端のステータスバー裏に固定のブルー系アクセント帯を配置 */
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: env(safe-area-inset-top, 0px);
+    background: linear-gradient(90deg, #eff6ff, #dbeafe);
+    z-index: 9999;
+    pointer-events: none;
   }
 
   header {
-    background: linear-gradient(180deg, #e8f1ff 0%, #f5f9ff 58%, #ffffff 100%);
+    background: linear-gradient(180deg, #eff6ff 0%, #f8fbff 55%, #ffffff 100%);
     color: var(--text-main);
     box-shadow: none;
     border-bottom: 1px solid #dbe4f0;
@@ -1939,6 +1952,6 @@ button:disabled {
 
 @media (display-mode: standalone) and (max-width: 640px) {
   header {
-    padding-top: max(calc(env(safe-area-inset-top, 0px) + 16px), 60px);
+    padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
   }
 }
