@@ -1316,7 +1316,7 @@
         <div class="today-hero-left">
           <div class="today-nav">
             <button type="button" class="btn-sm" data-action="day-prev" title="前の日へ (←)">◀ 前日</button>
-            <button type="button" class="btn-sm ${isToday ? "btn-primary" : ""}" data-action="day-today">今日</button>
+            <button type="button" class="btn-sm ${isToday ? "btn-primary" : ""}" data-action="day-today" title="今日へ戻る (T)">今日</button>
             <button type="button" class="btn-sm" data-action="day-next" title="次の日へ (→)">翌日 ▶</button>
             <span class="today-date-heading">☀ ${U.escapeHtml(U.formatDateJP(targetDateStr))}</span>
             <span class="badge ${isToday ? "badge-day-today" : "badge-cat"}">${U.escapeHtml(offsetLabel)}</span>
@@ -1484,7 +1484,7 @@
       <div class="week-toolbar">
         <div class="week-nav">
           <button type="button" class="btn-sm" data-action="week-prev" title="前の週へ (←)">◀ 前週</button>
-          <button type="button" class="btn-sm ${weekOffset === 0 ? "btn-primary" : ""}" data-action="week-today">今週</button>
+          <button type="button" class="btn-sm ${weekOffset === 0 ? "btn-primary" : ""}" data-action="week-today" title="今週へ戻る (T)">今週</button>
           <button type="button" class="btn-sm" data-action="week-next" title="次の週へ (→)">次週 ▶</button>
           <span class="week-range-label">${U.escapeHtml(rangeLabel)}</span>
           <span class="badge badge-cat">${U.escapeHtml(offsetTag)}</span>
@@ -3111,7 +3111,21 @@
           return;
         }
 
-        if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          if (currentView === "week") {
+            weekOffset = 0;
+            render();
+            focusActiveView();
+          } else if (currentView === "today") {
+            dayOffset = 0;
+            render();
+            focusActiveView();
+          } else {
+            dayOffset = 0;
+            setView("today");
+          }
+        } else if (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           openModal();
         } else if (e.key === "/") {
